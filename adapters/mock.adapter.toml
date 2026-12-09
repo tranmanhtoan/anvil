@@ -1,0 +1,16 @@
+schema_version = 1
+id = "mock"
+display_name = "Mock Replay Engine (Deterministic Testing)"
+transport = "mock"
+
+[auth]
+mode = "none"
+env_keys = []
+
+[capabilities]
+supports_acp_fs = true
+supports_acp_terminal = true
+supports_mcp_injection = true
+supports_native_fork = true
+supports_steering = true
+native_spec_format = "kiro_ears"

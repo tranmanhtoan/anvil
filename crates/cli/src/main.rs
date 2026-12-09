@@ -1,0 +1,250 @@
+use anvil_protocol::{
+    AdaptersResponse, AutonomyTier, CreateProjectRequest, CreateSessionRequest,
+    ForkSessionRequest, ForkSessionResponse, HealthResponse, Project, RewindRequest,
+    RewindResponse, SendTurnRequest, SendTurnResponse, Session, SessionEvent,
+};
+use clap::{Parser, Subcommand};
+
+#[derive(Debug, Parser)]
+#[command(name = "anvil", about = "Anvil CLI — Thin Client for anvild")]
+struct Cli {
+    /// Base URL of running anvild daemon (or set ANVIL_DAEMON_URL)
+    #[arg(long)]
+    daemon: Option<String>,
+
+    #[command(subcommand)]
+    command: Commands,
+}
+
+#[derive(Debug, Subcommand)]
+enum Commands {
+    /// Check daemon health and loaded adapter count
+    Health,
+    /// List registered *.adapter.toml engines
+    Adapters,
+    /// Manage projects
+    Project {
+        #[command(subcommand)]
+        action: ProjectCmd,
+    },
+    /// Manage multi-agent sessions
+    Session {
+        #[command(subcommand)]
+        action: SessionCmd,
+    },
+}
+
+#[derive(Debug, Subcommand)]
+enum ProjectCmd {
+    Add {
+        name: String,
+        root_path: String,
+        #[arg(long)]
+        branch: Option<String>,
+    },
+    List,
+}
+
+#[derive(Debug, Subcommand)]
+enum SessionCmd {
+    New {
+        #[arg(long)]
+        project: String,
+        #[arg(long, default_value = "mock")]
+        engine: String,
+        #[arg(long, default_value = "low")]
+        autonomy: String,
+        #[arg(long)]
+        budget: Option<f64>,
+    },
+    List {
+        #[arg(long)]
+        project: Option<String>,
+    },
+    Send {
+        session_id: String,
+        prompt: String,
+    },
+    Events {
+        session_id: String,
+    },
+    Rewind {
+        session_id: String,
+        target_sha: String,
+    },
+    Fork {
+        session_id: String,
+        #[arg(long)]
+        engine: String,
+        #[arg(long)]
+        goal: String,
+        #[arg(long)]
+        from_sha: Option<String>,
+    },
+}
+
+#[tokio::main]
+async fn main() -> anyhow::Result<()> {
+    let cli = Cli::parse();
+    let client = reqwest::Client::new();
+    let daemon_url = cli
+        .daemon
+        .or_else(|| std::env::var("ANVIL_DAEMON_URL").ok())
+        .unwrap_or_else(|| "http://127.0.0.1:7700".to_string());
+    let base = daemon_url.trim_end_matches('/');
+
+    match cli.command {
+        Commands::Health => {
+            let h: HealthResponse = client
+                .get(format!("{base}/v1/health"))
+                .send()
+                .await?
+                .error_for_status()?
+                .json()
+                .await?;
+            println!("{}", serde_json::to_string_pretty(&h)?);
+        }
+        Commands::Adapters => {
+            let res: AdaptersResponse = client
+                .get(format!("{base}/v1/adapters"))
+                .send()
+                .await?
+                .error_for_status()?
+                .json()
+                .await?;
+            for a in res.adapters {
+                println!(
+                    "{:<14} | {:<14?} | {}",
+                    a.id, a.transport, a.display_name
+                );
+            }
+        }
+        Commands::Project { action } => match action {
+            ProjectCmd::Add {
+                name,
+                root_path,
+                branch,
+            } => {
+                let p: Project = client
+                    .post(format!("{base}/v1/projects"))
+                    .json(&CreateProjectRequest {
+                        name,
+                        root_path,
+                        default_branch: branch,
+                    })
+                    .send()
+                    .await?
+                    .error_for_status()?
+                    .json()
+                    .await?;
+                println!("{}", serde_json::to_string_pretty(&p)?);
+            }
+            ProjectCmd::List => {
+                let list: Vec<Project> = client
+                    .get(format!("{base}/v1/projects"))
+                    .send()
+                    .await?
+                    .error_for_status()?
+                    .json()
+                    .await?;
+                println!("{}", serde_json::to_string_pretty(&list)?);
+            }
+        },
+        Commands::Session { action } => match action {
+            SessionCmd::New {
+                project,
+                engine,
+                autonomy,
+                budget,
+            } => {
+                let tier = AutonomyTier::parse(&autonomy)
+                    .ok_or_else(|| anyhow::anyhow!("invalid autonomy tier: {autonomy}"))?;
+                let s: Session = client
+                    .post(format!("{base}/v1/sessions"))
+                    .json(&CreateSessionRequest {
+                        project_id: project,
+                        engine_id: engine,
+                        autonomy_tier: tier,
+                        budget_limit_usd: budget,
+                    })
+                    .send()
+                    .await?
+                    .error_for_status()?
+                    .json()
+                    .await?;
+                println!("{}", serde_json::to_string_pretty(&s)?);
+            }
+            SessionCmd::List { project } => {
+                let url = match project {
+                    Some(pid) => format!("{base}/v1/sessions?project_id={pid}"),
+                    None => format!("{base}/v1/sessions"),
+                };
+                let list: Vec<Session> = client
+                    .get(url)
+                    .send()
+                    .await?
+                    .error_for_status()?
+                    .json()
+                    .await?;
+                println!("{}", serde_json::to_string_pretty(&list)?);
+            }
+            SessionCmd::Send { session_id, prompt } => {
+                let res: SendTurnResponse = client
+                    .post(format!("{base}/v1/sessions/{session_id}/turn"))
+                    .json(&SendTurnRequest { prompt })
+                    .send()
+                    .await?
+                    .error_for_status()?
+                    .json()
+                    .await?;
+                println!("{}", serde_json::to_string_pretty(&res)?);
+            }
+            SessionCmd::Events { session_id } => {
+                let list: Vec<SessionEvent> = client
+                    .get(format!("{base}/v1/sessions/{session_id}/events"))
+                    .send()
+                    .await?
+                    .error_for_status()?
+                    .json()
+                    .await?;
+                println!("{}", serde_json::to_string_pretty(&list)?);
+            }
+            SessionCmd::Rewind {
+                session_id,
+                target_sha,
+            } => {
+                let res: RewindResponse = client
+                    .post(format!("{base}/v1/sessions/{session_id}/rewind"))
+                    .json(&RewindRequest { target_sha })
+                    .send()
+                    .await?
+                    .error_for_status()?
+                    .json()
+                    .await?;
+                println!("{}", serde_json::to_string_pretty(&res)?);
+            }
+            SessionCmd::Fork {
+                session_id,
+                engine,
+                goal,
+                from_sha,
+            } => {
+                let res: ForkSessionResponse = client
+                    .post(format!("{base}/v1/sessions/{session_id}/fork"))
+                    .json(&ForkSessionRequest {
+                        target_engine_id: engine,
+                        from_sha,
+                        goal,
+                        dead_ends: Vec::new(),
+                    })
+                    .send()
+                    .await?
+                    .error_for_status()?
+                    .json()
+                    .await?;
+                println!("{}", serde_json::to_string_pretty(&res)?);
+            }
+        },
+    }
+    Ok(())
+}

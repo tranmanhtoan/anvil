@@ -1,0 +1,25 @@
+schema_version = 1
+id = "claude-code"
+display_name = "Anthropic Claude Code"
+transport = "ndjson_stdio"
+
+[binary]
+command = "claude"
+args = ["-p", "--output-format", "stream-json", "--input-format", "stream-json"]
+windows_prefer_wsl = false
+install_hint = "https://claude.ai/code"
+
+[auth]
+mode = "native_cli_or_env"
+env_keys = ["ANTHROPIC_API_KEY"]
+
+[capabilities]
+supports_acp_fs = false
+supports_acp_terminal = false
+supports_mcp_injection = true
+supports_native_fork = false
+supports_steering = false
+
+[healthcheck]
+command = ["claude", "--version"]
+timeout_ms = 3000

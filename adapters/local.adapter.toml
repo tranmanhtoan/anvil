@@ -1,0 +1,16 @@
+schema_version = 1
+id = "local"
+display_name = "Local LLM Harness (Ollama / LM Studio / vLLM / oMLX)"
+transport = "builtin_local"
+
+[auth]
+mode = "local_or_optional_key"
+env_keys = ["ANVIL_LOCAL_API_KEY"]
+
+[capabilities]
+supports_acp_fs = true
+supports_acp_terminal = true
+supports_mcp_injection = true
+supports_native_fork = true
+supports_steering = true
+native_spec_format = "kiro_ears"

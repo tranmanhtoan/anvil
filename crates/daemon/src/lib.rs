@@ -1,0 +1,643 @@
+use std::convert::Infallible;
+use std::path::{Path, PathBuf};
+use std::sync::Arc;
+use std::time::Duration;
+
+use anvil_adapters::{AdapterError, AdapterRegistry, EngineAdapter, MockReplayAdapter, TurnInput};
+use anvil_protocol::{
+    AdaptersResponse, AgUiFrame, CreateProjectRequest, CreateSessionRequest, EventKind,
+    ForkSessionRequest, ForkSessionResponse, HandoffPacket, HealthResponse, RewindRequest,
+    RewindResponse, SendTurnRequest, SendTurnResponse, SessionStatus, StateSnapshotResponse,
+};
+use anvil_store::{Store, StoreError};
+use anvil_worktree::{WorktreeError, WorktreeManager};
+use axum::extract::{Path as AxumPath, Query, State};
+use axum::http::StatusCode;
+use axum::response::sse::{Event as SseEvent, KeepAlive, Sse};
+use axum::response::{IntoResponse, Response};
+use axum::routing::{get, post};
+use axum::{Json, Router};
+use chrono::Utc;
+use futures_util::stream::{self, Stream, StreamExt};
+use serde::Deserialize;
+use serde_json::json;
+use tokio::sync::broadcast;
+use tokio_stream::wrappers::BroadcastStream;
+use tower_http::cors::CorsLayer;
+
+#[derive(Clone)]
+pub struct AppState {
+    pub store: Store,
+    pub worktrees: WorktreeManager,
+    pub adapters: Arc<AdapterRegistry>,
+    pub events_tx: broadcast::Sender<AgUiFrame>,
+}
+
+impl AppState {
+    pub fn new(data_dir: impl AsRef<Path>, adapters_dir: impl AsRef<Path>) -> anyhow::Result<Self> {
+        let data_dir = data_dir.as_ref();
+        std::fs::create_dir_all(data_dir)?;
+        let store = Store::open(data_dir.join("anvil.db"))?;
+        let worktrees = WorktreeManager::new(data_dir);
+        let adapters = Arc::new(AdapterRegistry::load_dir(adapters_dir.as_ref())?);
+        let (events_tx, _) = broadcast::channel(256);
+        Ok(Self {
+            store,
+            worktrees,
+            adapters,
+            events_tx,
+        })
+    }
+
+    fn emit(&self, frame: AgUiFrame) {
+        let _ = self.events_tx.send(frame);
+    }
+
+    fn resolve_adapter(&self, engine_id: &str) -> Result<Box<dyn EngineAdapter>, ApiError> {
+        let manifest = self
+            .adapters
+            .get(engine_id)
+            .ok_or_else(|| ApiError::BadRequest(format!("unknown engine '{engine_id}'")))?;
+        match manifest.transport {
+            anvil_protocol::TransportKind::Mock => Ok(Box::new(MockReplayAdapter)),
+            other => Err(ApiError::from(AdapterError::NotYetImplemented(
+                manifest.id.clone(),
+                other,
+            ))),
+        }
+    }
+}
+
+#[derive(Debug)]
+pub enum ApiError {
+    BadRequest(String),
+    NotFound(String),
+    NotImplemented(String),
+    BudgetExceeded(String),
+    Internal(String),
+}
+
+impl From<StoreError> for ApiError {
+    fn from(err: StoreError) -> Self {
+        match err {
+            StoreError::NotFound(m) => Self::NotFound(m),
+            other => Self::Internal(other.to_string()),
+        }
+    }
+}
+
+impl From<WorktreeError> for ApiError {
+    fn from(err: WorktreeError) -> Self {
+        match err {
+            WorktreeError::NotAGitRepo(p) => {
+                Self::BadRequest(format!("not a git repository: {}", p.display()))
+            }
+            other => Self::Internal(other.to_string()),
+        }
+    }
+}
+
+impl From<AdapterError> for ApiError {
+    fn from(err: AdapterError) -> Self {
+        match err {
+            AdapterError::UnknownEngine(e) => Self::BadRequest(format!("unknown engine '{e}'")),
+            AdapterError::NotYetImplemented(id, t) => Self::NotImplemented(format!(
+                "adapter '{id}' ({t:?}) is registered; live execution lands in Milestone 2/3"
+            )),
+            AdapterError::Execution(m) => Self::BadRequest(m),
+            other => Self::Internal(other.to_string()),
+        }
+    }
+}
+
+impl IntoResponse for ApiError {
+    fn into_response(self) -> Response {
+        let (status, msg) = match self {
+            Self::BadRequest(m) => (StatusCode::BAD_REQUEST, m),
+            Self::NotFound(m) => (StatusCode::NOT_FOUND, m),
+            Self::NotImplemented(m) => (StatusCode::NOT_IMPLEMENTED, m),
+            Self::BudgetExceeded(m) => (StatusCode::PAYMENT_REQUIRED, m),
+            Self::Internal(m) => (StatusCode::INTERNAL_SERVER_ERROR, m),
+        };
+        (status, Json(json!({ "error": msg }))).into_response()
+    }
+}
+
+pub fn build_router(state: AppState) -> Router {
+    Router::new()
+        .route("/v1/health", get(health))
+        .route("/v1/adapters", get(list_adapters))
+        .route("/v1/state", get(state_snapshot))
+        .route("/v1/stream", get(ag_ui_stream))
+        .route("/v1/projects", post(create_project).get(list_projects))
+        .route("/v1/sessions", post(create_session).get(list_sessions))
+        .route("/v1/sessions/{id}/events", get(list_session_events))
+        .route("/v1/sessions/{id}/turn", post(send_turn))
+        .route("/v1/sessions/{id}/rewind", post(rewind_session))
+        .route("/v1/sessions/{id}/fork", post(fork_session))
+        .layer(CorsLayer::permissive())
+        .with_state(state)
+}
+
+async fn health(State(state): State<AppState>) -> Json<HealthResponse> {
+    Json(HealthResponse {
+        status: "ok".to_string(),
+        version: env!("CARGO_PKG_VERSION").to_string(),
+        telemetry: "disabled".to_string(),
+        adapters_loaded: state.adapters.len(),
+    })
+}
+
+async fn list_adapters(State(state): State<AppState>) -> Json<AdaptersResponse> {
+    Json(AdaptersResponse {
+        adapters: state.adapters.list(),
+    })
+}
+
+async fn state_snapshot(
+    State(state): State<AppState>,
+) -> Result<Json<StateSnapshotResponse>, ApiError> {
+    Ok(Json(StateSnapshotResponse {
+        projects: state.store.list_projects()?,
+        sessions: state.store.list_sessions(None)?,
+    }))
+}
+
+async fn ag_ui_stream(
+    State(state): State<AppState>,
+) -> Sse<impl Stream<Item = Result<SseEvent, Infallible>>> {
+    let initial = AgUiFrame::StateSnapshot {
+        projects: state.store.list_projects().unwrap_or_default(),
+        sessions: state.store.list_sessions(None).unwrap_or_default(),
+    };
+    let rx = state.events_tx.subscribe();
+    let initial_stream = stream::once(async move { frame_to_sse(initial) });
+    let live_stream = BroadcastStream::new(rx).filter_map(|item| async move {
+        match item {
+            Ok(frame) => Some(frame_to_sse(frame)),
+            Err(_) => None,
+        }
+    });
+    Sse::new(initial_stream.chain(live_stream)).keep_alive(
+        KeepAlive::new()
+            .interval(Duration::from_secs(15))
+            .text("heartbeat"),
+    )
+}
+
+fn frame_to_sse(frame: AgUiFrame) -> Result<SseEvent, Infallible> {
+    let data = serde_json::to_string(&frame).unwrap_or_else(|_| "{}".to_string());
+    Ok(SseEvent::default().data(data))
+}
+
+async fn create_project(
+    State(state): State<AppState>,
+    Json(req): Json<CreateProjectRequest>,
+) -> Result<(StatusCode, Json<anvil_protocol::Project>), ApiError> {
+    let root = PathBuf::from(&req.root_path);
+    if !root.exists() {
+        return Err(ApiError::BadRequest(format!(
+            "project root_path does not exist: {}",
+            req.root_path
+        )));
+    }
+    let branch = req.default_branch.unwrap_or_else(|| "main".to_string());
+    let project = state.store.create_project(req.name, req.root_path, branch)?;
+    Ok((StatusCode::CREATED, Json(project)))
+}
+
+async fn list_projects(
+    State(state): State<AppState>,
+) -> Result<Json<Vec<anvil_protocol::Project>>, ApiError> {
+    Ok(Json(state.store.list_projects()?))
+}
+
+#[derive(Debug, Deserialize)]
+struct SessionQuery {
+    project_id: Option<String>,
+}
+
+async fn list_sessions(
+    State(state): State<AppState>,
+    Query(q): Query<SessionQuery>,
+) -> Result<Json<Vec<anvil_protocol::Session>>, ApiError> {
+    Ok(Json(state.store.list_sessions(q.project_id.as_deref())?))
+}
+
+async fn create_session(
+    State(state): State<AppState>,
+    Json(req): Json<CreateSessionRequest>,
+) -> Result<(StatusCode, Json<anvil_protocol::Session>), ApiError> {
+    if state.adapters.get(&req.engine_id).is_none() {
+        return Err(ApiError::BadRequest(format!(
+            "unknown engine '{}'",
+            req.engine_id
+        )));
+    }
+    let project = state.store.get_project(&req.project_id)?;
+    let lease = state
+        .worktrees
+        .allocate(Path::new(&project.root_path), None)?;
+    let session = state.store.create_session(
+        &project.id,
+        None,
+        &req.engine_id,
+        &lease.id,
+        &lease.path.to_string_lossy(),
+        req.autonomy_tier,
+        req.budget_limit_usd,
+    )?;
+    let init_ev = state.store.append_event(
+        &session.id,
+        EventKind::TurnComplete,
+        json!({ "phase": "worktree_initialized", "branch": lease.branch }),
+        Some(&lease.initial_sha),
+    )?;
+    state.emit(AgUiFrame::SessionEvent { event: init_ev });
+    Ok((StatusCode::CREATED, Json(session)))
+}
+
+#[derive(Debug, Deserialize)]
+struct EventQuery {
+    #[serde(default)]
+    after_seq: i64,
+}
+
+async fn list_session_events(
+    State(state): State<AppState>,
+    AxumPath(id): AxumPath<String>,
+    Query(q): Query<EventQuery>,
+) -> Result<Json<Vec<anvil_protocol::SessionEvent>>, ApiError> {
+    let _ = state.store.get_session(&id)?;
+    Ok(Json(state.store.list_events(&id, q.after_seq)?))
+}
+
+async fn send_turn(
+    State(state): State<AppState>,
+    AxumPath(id): AxumPath<String>,
+    Json(req): Json<SendTurnRequest>,
+) -> Result<Json<SendTurnResponse>, ApiError> {
+    let session = state.store.get_session(&id)?;
+    if let Some(limit) = session.budget_limit_usd {
+        if session.spent_usd >= limit {
+            return Err(ApiError::BudgetExceeded(format!(
+                "session budget circuit-breaker tripped (${:.4} >= ${:.4})",
+                session.spent_usd, limit
+            )));
+        }
+    }
+
+    let adapter = state.resolve_adapter(&session.engine_id)?;
+    let shadow = state
+        .worktrees
+        .open_shadow(&session.worktree_id, PathBuf::from(&session.worktree_path))?;
+
+    state
+        .store
+        .update_session_status(&session.id, SessionStatus::Running)?;
+    state.emit(AgUiFrame::SessionStatusChanged {
+        session_id: session.id.clone(),
+        status: SessionStatus::Running,
+    });
+
+    let mut emitted = Vec::new();
+    let pre_sha = shadow.snapshot("pre-turn")?;
+    let start_ev = state.store.append_event(
+        &session.id,
+        EventKind::TurnStart,
+        json!({ "prompt": req.prompt }),
+        Some(&pre_sha),
+    )?;
+    state.emit(AgUiFrame::SessionEvent {
+        event: start_ev.clone(),
+    });
+    emitted.push(start_ev);
+
+    let turn_res = adapter
+        .run_turn(TurnInput {
+            session_id: session.id.clone(),
+            worktree_path: PathBuf::from(&session.worktree_path),
+            prompt: req.prompt,
+        })
+        .await;
+
+    match turn_res {
+        Ok(output) => {
+            for ev in output.events {
+                let stored = state
+                    .store
+                    .append_event(&session.id, ev.kind, ev.payload, None)?;
+                state.emit(AgUiFrame::SessionEvent {
+                    event: stored.clone(),
+                });
+                emitted.push(stored);
+            }
+            let post_sha = shadow.snapshot("post-turn")?;
+            let changed = shadow.changed_files(&pre_sha, Some(&post_sha))?;
+            if output.cost_usd > 0.0 {
+                let _ = state.store.add_session_spend(&session.id, output.cost_usd)?;
+            }
+            let done_ev = state.store.append_event(
+                &session.id,
+                EventKind::TurnComplete,
+                json!({ "changed_files": changed, "cost_usd": output.cost_usd }),
+                Some(&post_sha),
+            )?;
+            state.emit(AgUiFrame::SessionEvent {
+                event: done_ev.clone(),
+            });
+            emitted.push(done_ev);
+            state
+                .store
+                .update_session_status(&session.id, SessionStatus::Idle)?;
+            state.emit(AgUiFrame::SessionStatusChanged {
+                session_id: session.id.clone(),
+                status: SessionStatus::Idle,
+            });
+            let updated = state.store.get_session(&session.id)?;
+            Ok(Json(SendTurnResponse {
+                session: updated,
+                events: emitted,
+                shadow_sha: Some(post_sha),
+            }))
+        }
+        Err(err) => {
+            let err_ev = state.store.append_event(
+                &session.id,
+                EventKind::Error,
+                json!({ "message": err.to_string(), "ts": Utc::now() }),
+                None,
+            )?;
+            state.emit(AgUiFrame::SessionEvent { event: err_ev });
+            state
+                .store
+                .update_session_status(&session.id, SessionStatus::Failed)?;
+            state.emit(AgUiFrame::SessionStatusChanged {
+                session_id: session.id.clone(),
+                status: SessionStatus::Failed,
+            });
+            Err(ApiError::from(err))
+        }
+    }
+}
+
+async fn rewind_session(
+    State(state): State<AppState>,
+    AxumPath(id): AxumPath<String>,
+    Json(req): Json<RewindRequest>,
+) -> Result<Json<RewindResponse>, ApiError> {
+    let session = state.store.get_session(&id)?;
+    let shadow = state
+        .worktrees
+        .open_shadow(&session.worktree_id, PathBuf::from(&session.worktree_path))?;
+    let new_sha = shadow.restore(&req.target_sha)?;
+    let ev = state.store.append_event(
+        &session.id,
+        EventKind::Rewind,
+        json!({ "restored_sha": req.target_sha }),
+        Some(&new_sha),
+    )?;
+    state.emit(AgUiFrame::SessionEvent { event: ev });
+    Ok(Json(RewindResponse {
+        session_id: session.id,
+        restored_sha: req.target_sha,
+        new_checkpoint_sha: new_sha,
+    }))
+}
+
+async fn fork_session(
+    State(state): State<AppState>,
+    AxumPath(id): AxumPath<String>,
+    Json(req): Json<ForkSessionRequest>,
+) -> Result<(StatusCode, Json<ForkSessionResponse>), ApiError> {
+    if state.adapters.get(&req.target_engine_id).is_none() {
+        return Err(ApiError::BadRequest(format!(
+            "unknown target engine '{}'",
+            req.target_engine_id
+        )));
+    }
+    let source = state.store.get_session(&id)?;
+    let project = state.store.get_project(&source.project_id)?;
+    let source_shadow = state
+        .worktrees
+        .open_shadow(&source.worktree_id, PathBuf::from(&source.worktree_path))?;
+
+    let from_sha = match req.from_sha {
+        Some(sha) => sha,
+        None => state
+            .store
+            .latest_shadow_sha(&source.id)?
+            .ok_or_else(|| ApiError::BadRequest("source session has no shadow checkpoint".into()))?,
+    };
+
+    let events = state.store.list_events(&source.id, 0)?;
+    let first_sha = events
+        .iter()
+        .find_map(|e| e.shadow_sha.as_deref())
+        .unwrap_or(&from_sha);
+    let files = source_shadow.changed_files(first_sha, Some(&from_sha))?;
+    let diff_summary = source_shadow.diff(first_sha, Some(&from_sha))?;
+
+    let forked_wt = state.worktrees.fork_from_shadow(
+        Path::new(&project.root_path),
+        &source_shadow,
+        &from_sha,
+    )?;
+
+    let child = state.store.create_session(
+        &project.id,
+        Some(&source.id),
+        &req.target_engine_id,
+        &forked_wt.id,
+        &forked_wt.path.to_string_lossy(),
+        source.autonomy_tier,
+        source.budget_limit_usd,
+    )?;
+
+    let handoff = HandoffPacket {
+        source_session_id: source.id.clone(),
+        source_engine_id: source.engine_id.clone(),
+        goal: req.goal,
+        files,
+        diff_summary,
+        invariants: Vec::new(),
+        dead_ends: req.dead_ends,
+        shadow_sha: Some(forked_wt.initial_sha.clone()),
+    };
+
+    let ev = state.store.append_event(
+        &child.id,
+        EventKind::Handoff,
+        serde_json::to_value(&handoff).unwrap_or(json!({})),
+        Some(&forked_wt.initial_sha),
+    )?;
+    state.emit(AgUiFrame::SessionEvent { event: ev });
+
+    Ok((
+        StatusCode::CREATED,
+        Json(ForkSessionResponse {
+            session: child,
+            handoff,
+        }),
+    ))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::process::Command;
+
+    fn init_git_repo(dir: &Path) {
+        let run = |args: &[&str]| {
+            let status = Command::new("git")
+                .current_dir(dir)
+                .args(args)
+                .status()
+                .expect("git");
+            assert!(status.success(), "git {:?} failed", args);
+        };
+        run(&["init", "-b", "main"]);
+        run(&["config", "user.name", "Anvil Test"]);
+        run(&["config", "user.email", "test@anvil.local"]);
+        std::fs::write(dir.join("app.rs"), "fn main() {}\n").unwrap();
+        run(&["add", "."]);
+        run(&["commit", "-m", "init"]);
+    }
+
+    #[tokio::test]
+    async fn end_to_end_mock_session_turn_rewind_and_cross_engine_fork() {
+        let repo = tempfile::tempdir().unwrap();
+        let data = tempfile::tempdir().unwrap();
+        init_git_repo(repo.path());
+
+        let adapters_dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../adapters");
+        let state = AppState::new(data.path(), &adapters_dir).expect("app state");
+        let app = build_router(state);
+
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = listener.local_addr().unwrap();
+        tokio::spawn(async move {
+            axum::serve(listener, app).await.unwrap();
+        });
+
+        let base = format!("http://{addr}");
+        let client = reqwest::Client::new();
+
+        // 1. Health & zero-telemetry verification
+        let h: HealthResponse = client
+            .get(format!("{base}/v1/health"))
+            .send()
+            .await
+            .unwrap()
+            .json()
+            .await
+            .unwrap();
+        assert_eq!(h.status, "ok");
+        assert_eq!(h.telemetry, "disabled");
+        assert!(h.adapters_loaded >= 6);
+
+        // 2. Register project
+        let proj: anvil_protocol::Project = client
+            .post(format!("{base}/v1/projects"))
+            .json(&CreateProjectRequest {
+                name: "sample".into(),
+                root_path: repo.path().to_string_lossy().to_string(),
+                default_branch: Some("main".into()),
+            })
+            .send()
+            .await
+            .unwrap()
+            .json()
+            .await
+            .unwrap();
+
+        // 3. Create mock session
+        let sess: anvil_protocol::Session = client
+            .post(format!("{base}/v1/sessions"))
+            .json(&CreateSessionRequest {
+                project_id: proj.id.clone(),
+                engine_id: "mock".into(),
+                autonomy_tier: anvil_protocol::AutonomyTier::Low,
+                budget_limit_usd: Some(5.0),
+            })
+            .send()
+            .await
+            .unwrap()
+            .json()
+            .await
+            .unwrap();
+
+        let initial_events: Vec<anvil_protocol::SessionEvent> = client
+            .get(format!("{base}/v1/sessions/{}/events", sess.id))
+            .send()
+            .await
+            .unwrap()
+            .json()
+            .await
+            .unwrap();
+        let init_sha = initial_events[0].shadow_sha.clone().unwrap();
+
+        // 4. Execute mock turn writing a file
+        let turn: SendTurnResponse = client
+            .post(format!("{base}/v1/sessions/{}/turn", sess.id))
+            .json(&SendTurnRequest {
+                prompt: "write:feature.rs:pub fn answer() -> u32 { 42 }\n".into(),
+            })
+            .send()
+            .await
+            .unwrap()
+            .json()
+            .await
+            .unwrap();
+        let t1_sha = turn.shadow_sha.clone().unwrap();
+        assert!(Path::new(&sess.worktree_path).join("feature.rs").exists());
+
+        // 5. Fork onto Kiro engine from turn 1 checkpoint with dead_ends preserved
+        let fork_resp = client
+            .post(format!("{base}/v1/sessions/{}/fork", sess.id))
+            .json(&ForkSessionRequest {
+                target_engine_id: "kiro".into(),
+                from_sha: Some(t1_sha.clone()),
+                goal: "Add EARS tests for feature.rs".into(),
+                dead_ends: vec!["avoid legacy auth helper".into()],
+            })
+            .send()
+            .await
+            .unwrap();
+        let fork_status = fork_resp.status();
+        let fork_body = fork_resp.text().await.unwrap();
+        assert!(
+            fork_status.is_success(),
+            "fork failed ({fork_status}): {fork_body}"
+        );
+        let forked: ForkSessionResponse = serde_json::from_str(&fork_body).unwrap();
+        assert_eq!(forked.session.engine_id, "kiro");
+        assert_eq!(
+            forked.session.parent_session_id.as_deref(),
+            Some(sess.id.as_str())
+        );
+        assert!(forked.handoff.files.contains(&"feature.rs".to_string()));
+        assert!(Path::new(&forked.session.worktree_path)
+            .join("feature.rs")
+            .exists());
+
+        // 6. Rewind original mock session back to init_sha
+        let rewound: RewindResponse = client
+            .post(format!("{base}/v1/sessions/{}/rewind", sess.id))
+            .json(&RewindRequest {
+                target_sha: init_sha.clone(),
+            })
+            .send()
+            .await
+            .unwrap()
+            .json()
+            .await
+            .unwrap();
+        assert_eq!(rewound.restored_sha, init_sha);
+        assert!(!Path::new(&sess.worktree_path).join("feature.rs").exists());
+        // Forked worktree still intact!
+        assert!(Path::new(&forked.session.worktree_path)
+            .join("feature.rs")
+            .exists());
+    }
+}

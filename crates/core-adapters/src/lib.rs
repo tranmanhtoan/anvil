@@ -1,0 +1,230 @@
+use std::collections::BTreeMap;
+use std::fs;
+use std::path::{Path, PathBuf};
+
+use anvil_protocol::{AdapterManifest, EventKind, ManifestError};
+use async_trait::async_trait;
+use serde_json::{Value, json};
+use thiserror::Error;
+
+#[derive(Debug, Error)]
+pub enum AdapterError {
+    #[error("io error: {0}")]
+    Io(#[from] std::io::Error),
+    #[error("manifest error in {path}: {source}")]
+    Manifest {
+        path: PathBuf,
+        #[source]
+        source: ManifestError,
+    },
+    #[error("unknown adapter engine '{0}'")]
+    UnknownEngine(String),
+    #[error("adapter '{0}' is registered ({1:?}) but runtime execution ships in Milestone 2/3")]
+    NotYetImplemented(String, anvil_protocol::TransportKind),
+    #[error("mock script error: {0}")]
+    Execution(String),
+}
+
+pub type AdapterResult<T> = Result<T, AdapterError>;
+
+/// Registry of declarative `*.adapter.toml` manifests loaded from disk.
+#[derive(Debug, Clone, Default)]
+pub struct AdapterRegistry {
+    manifests: BTreeMap<String, AdapterManifest>,
+}
+
+impl AdapterRegistry {
+    pub fn load_dir(dir: &Path) -> AdapterResult<Self> {
+        let mut manifests = BTreeMap::new();
+        if !dir.exists() {
+            return Ok(Self { manifests });
+        }
+        for entry in fs::read_dir(dir)? {
+            let entry = entry?;
+            let path = entry.path();
+            if path
+                .file_name()
+                .and_then(|n| n.to_str())
+                .is_some_and(|n| n.ends_with(".adapter.toml"))
+            {
+                let raw = fs::read_to_string(&path)?;
+                let manifest =
+                    AdapterManifest::from_toml_str(&raw).map_err(|source| AdapterError::Manifest {
+                        path: path.clone(),
+                        source,
+                    })?;
+                manifests.insert(manifest.id.clone(), manifest);
+            }
+        }
+        Ok(Self { manifests })
+    }
+
+    pub fn get(&self, id: &str) -> Option<&AdapterManifest> {
+        self.manifests.get(id)
+    }
+
+    pub fn list(&self) -> Vec<AdapterManifest> {
+        self.manifests.values().cloned().collect()
+    }
+
+    pub fn len(&self) -> usize {
+        self.manifests.len()
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.manifests.is_empty()
+    }
+}
+
+#[derive(Debug, Clone)]
+pub struct TurnInput {
+    pub session_id: String,
+    pub worktree_path: PathBuf,
+    pub prompt: String,
+}
+
+#[derive(Debug, Clone)]
+pub struct EmittedEvent {
+    pub kind: EventKind,
+    pub payload: Value,
+}
+
+#[derive(Debug, Clone)]
+pub struct TurnOutput {
+    pub events: Vec<EmittedEvent>,
+    pub cost_usd: f64,
+}
+
+#[async_trait]
+pub trait EngineAdapter: Send + Sync {
+    fn id(&self) -> &str;
+    async fn run_turn(&self, input: TurnInput) -> AdapterResult<TurnOutput>;
+}
+
+/// Deterministic zero-cost adapter for automated tests, CI, and UI development.
+///
+/// Supports simple directive prompts inside tests:
+/// - `write:<rel_path>:<content>` -> creates/overwrites a file inside the worktree
+/// - `delete:<rel_path>` -> deletes a file inside the worktree
+/// - anything else -> echoes a deterministic assistant response without mutating files
+pub struct MockReplayAdapter;
+
+#[async_trait]
+impl EngineAdapter for MockReplayAdapter {
+    fn id(&self) -> &str {
+        "mock"
+    }
+
+    async fn run_turn(&self, input: TurnInput) -> AdapterResult<TurnOutput> {
+        let mut events = Vec::new();
+        let prompt = input.prompt.trim();
+
+        if let Some(rest) = prompt.strip_prefix("write:") {
+            let mut parts = rest.splitn(2, ':');
+            let rel = parts
+                .next()
+                .ok_or_else(|| AdapterError::Execution("missing path in write:<path>:<content>".into()))?
+                .trim();
+            let content = parts.next().unwrap_or("");
+            if rel.is_empty() || rel.contains("..") || Path::new(rel).is_absolute() {
+                return Err(AdapterError::Execution(format!(
+                    "unsafe path outside worktree rejected: {rel}"
+                )));
+            }
+            let target = input.worktree_path.join(rel);
+            if let Some(parent) = target.parent() {
+                fs::create_dir_all(parent)?;
+            }
+            fs::write(&target, content)?;
+            events.push(EmittedEvent {
+                kind: EventKind::ToolCall,
+                payload: json!({ "tool": "write_file", "path": rel, "bytes": content.len() }),
+            });
+            events.push(EmittedEvent {
+                kind: EventKind::ToolResult,
+                payload: json!({ "tool": "write_file", "ok": true, "path": rel }),
+            });
+            events.push(EmittedEvent {
+                kind: EventKind::TextDelta,
+                payload: json!({ "text": format!("[mock] wrote {rel} ({} bytes)", content.len()) }),
+            });
+        } else if let Some(rel) = prompt.strip_prefix("delete:") {
+            let rel = rel.trim();
+            if rel.is_empty() || rel.contains("..") || Path::new(rel).is_absolute() {
+                return Err(AdapterError::Execution(format!(
+                    "unsafe path outside worktree rejected: {rel}"
+                )));
+            }
+            let target = input.worktree_path.join(rel);
+            if target.exists() {
+                fs::remove_file(&target)?;
+            }
+            events.push(EmittedEvent {
+                kind: EventKind::ToolCall,
+                payload: json!({ "tool": "delete_file", "path": rel }),
+            });
+            events.push(EmittedEvent {
+                kind: EventKind::ToolResult,
+                payload: json!({ "tool": "delete_file", "ok": true, "path": rel }),
+            });
+        } else {
+            events.push(EmittedEvent {
+                kind: EventKind::TextDelta,
+                payload: json!({ "text": format!("[mock] processed prompt: {prompt}") }),
+            });
+        }
+
+        Ok(TurnOutput {
+            events,
+            cost_usd: 0.0,
+        })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn loads_all_workspace_adapter_manifests() {
+        let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../adapters");
+        let reg = AdapterRegistry::load_dir(&dir).expect("load adapters");
+        assert!(reg.len() >= 6, "expected 6 built-in manifests, got {}", reg.len());
+        assert!(reg.get("kiro").is_some());
+        assert!(reg.get("antigravity").is_some());
+        assert!(reg.get("codex").is_some());
+        assert!(reg.get("claude-code").is_some());
+        assert!(reg.get("local").is_some());
+        assert!(reg.get("mock").is_some());
+    }
+
+    #[tokio::test]
+    async fn mock_adapter_writes_and_rejects_path_traversal() {
+        let dir = tempfile::tempdir().unwrap();
+        let adapter = MockReplayAdapter;
+
+        let out = adapter
+            .run_turn(TurnInput {
+                session_id: "s1".into(),
+                worktree_path: dir.path().to_path_buf(),
+                prompt: "write:src/hello.txt:hello world".into(),
+            })
+            .await
+            .expect("write turn");
+        assert_eq!(out.events.len(), 3);
+        assert_eq!(
+            fs::read_to_string(dir.path().join("src/hello.txt")).unwrap(),
+            "hello world"
+        );
+
+        let err = adapter
+            .run_turn(TurnInput {
+                session_id: "s1".into(),
+                worktree_path: dir.path().to_path_buf(),
+                prompt: "write:../escape.txt:pwn".into(),
+            })
+            .await
+            .unwrap_err();
+        assert!(err.to_string().contains("unsafe path"));
+    }
+}

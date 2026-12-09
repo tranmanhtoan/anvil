@@ -1,0 +1,84 @@
+use chrono::{DateTime, Utc};
+use serde::{Deserialize, Serialize};
+use serde_json::Value;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum EventKind {
+    TurnStart,
+    TextDelta,
+    ToolCall,
+    ToolResult,
+    TurnComplete,
+    Handoff,
+    Rewind,
+    ApprovalRequested,
+    ApprovalResolved,
+    BudgetWarning,
+    Error,
+}
+
+impl EventKind {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::TurnStart => "turn_start",
+            Self::TextDelta => "text_delta",
+            Self::ToolCall => "tool_call",
+            Self::ToolResult => "tool_result",
+            Self::TurnComplete => "turn_complete",
+            Self::Handoff => "handoff",
+            Self::Rewind => "rewind",
+            Self::ApprovalRequested => "approval_requested",
+            Self::ApprovalResolved => "approval_resolved",
+            Self::BudgetWarning => "budget_warning",
+            Self::Error => "error",
+        }
+    }
+
+    pub fn parse(s: &str) -> Option<Self> {
+        match s {
+            "turn_start" => Some(Self::TurnStart),
+            "text_delta" => Some(Self::TextDelta),
+            "tool_call" => Some(Self::ToolCall),
+            "tool_result" => Some(Self::ToolResult),
+            "turn_complete" => Some(Self::TurnComplete),
+            "handoff" => Some(Self::Handoff),
+            "rewind" => Some(Self::Rewind),
+            "approval_requested" => Some(Self::ApprovalRequested),
+            "approval_resolved" => Some(Self::ApprovalResolved),
+            "budget_warning" => Some(Self::BudgetWarning),
+            "error" => Some(Self::Error),
+            _ => None,
+        }
+    }
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct SessionEvent {
+    pub seq: i64,
+    pub session_id: String,
+    pub kind: EventKind,
+    pub payload: Value,
+    pub shadow_sha: Option<String>,
+    pub created_at: DateTime<Utc>,
+}
+
+/// Northbound AG-UI streaming frame emitted over SSE / WebSocket.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(tag = "type", rename_all = "SCREAMING_SNAKE_CASE")]
+pub enum AgUiFrame {
+    StateSnapshot {
+        projects: Vec<crate::Project>,
+        sessions: Vec<crate::Session>,
+    },
+    SessionEvent {
+        event: SessionEvent,
+    },
+    SessionStatusChanged {
+        session_id: String,
+        status: crate::SessionStatus,
+    },
+    Heartbeat {
+        ts: DateTime<Utc>,
+    },
+}

@@ -1,0 +1,166 @@
+use serde::{Deserialize, Serialize};
+use thiserror::Error;
+
+#[derive(Debug, Error)]
+pub enum ManifestError {
+    #[error("failed to parse adapter manifest TOML: {0}")]
+    Parse(#[from] toml::de::Error),
+    #[error("unsupported schema_version {0}; expected 1")]
+    UnsupportedSchema(u32),
+    #[error("adapter id must be lowercase alphanumeric with hyphens, got '{0}'")]
+    InvalidId(String),
+    #[error("external transport '{0:?}' requires a [binary] section")]
+    MissingBinary(TransportKind),
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum TransportKind {
+    NativeRpc,
+    AcpStdio,
+    NdjsonStdio,
+    BuiltinLocal,
+    Mock,
+}
+
+impl TransportKind {
+    pub fn requires_binary(self) -> bool {
+        matches!(
+            self,
+            Self::NativeRpc | Self::AcpStdio | Self::NdjsonStdio
+        )
+    }
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct AdapterManifest {
+    pub schema_version: u32,
+    pub id: String,
+    pub display_name: String,
+    pub transport: TransportKind,
+    #[serde(default)]
+    pub binary: Option<BinaryConfig>,
+    #[serde(default)]
+    pub auth: AuthConfig,
+    #[serde(default)]
+    pub capabilities: AdapterCapabilities,
+    #[serde(default)]
+    pub healthcheck: Option<HealthcheckConfig>,
+}
+
+impl AdapterManifest {
+    pub fn from_toml_str(raw: &str) -> Result<Self, ManifestError> {
+        let manifest: Self = toml::from_str(raw)?;
+        manifest.validate()?;
+        Ok(manifest)
+    }
+
+    pub fn validate(&self) -> Result<(), ManifestError> {
+        if self.schema_version != 1 {
+            return Err(ManifestError::UnsupportedSchema(self.schema_version));
+        }
+        if self.id.is_empty()
+            || !self
+                .id
+                .chars()
+                .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '-')
+        {
+            return Err(ManifestError::InvalidId(self.id.clone()));
+        }
+        if self.transport.requires_binary() && self.binary.is_none() {
+            return Err(ManifestError::MissingBinary(self.transport));
+        }
+        Ok(())
+    }
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct BinaryConfig {
+    pub command: String,
+    #[serde(default)]
+    pub args: Vec<String>,
+    #[serde(default)]
+    pub windows_prefer_wsl: bool,
+    #[serde(default)]
+    pub install_hint: Option<String>,
+}
+
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+pub struct AuthConfig {
+    #[serde(default = "default_auth_mode")]
+    pub mode: String,
+    #[serde(default)]
+    pub env_keys: Vec<String>,
+}
+
+fn default_auth_mode() -> String {
+    "none".to_string()
+}
+
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+pub struct AdapterCapabilities {
+    #[serde(default)]
+    pub supports_acp_fs: bool,
+    #[serde(default)]
+    pub supports_acp_terminal: bool,
+    #[serde(default)]
+    pub supports_mcp_injection: bool,
+    #[serde(default)]
+    pub supports_native_fork: bool,
+    #[serde(default)]
+    pub supports_steering: bool,
+    #[serde(default)]
+    pub native_spec_format: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct HealthcheckConfig {
+    pub command: Vec<String>,
+    #[serde(default = "default_timeout_ms")]
+    pub timeout_ms: u64,
+}
+
+fn default_timeout_ms() -> u64 {
+    3000
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn parses_kiro_manifest() {
+        let raw = r#"
+schema_version = 1
+id = "kiro"
+display_name = "AWS Kiro"
+transport = "acp_stdio"
+
+[binary]
+command = "kiro-cli"
+args = ["acp", "--agent-engine=v3"]
+windows_prefer_wsl = true
+
+[capabilities]
+supports_acp_fs = true
+native_spec_format = "kiro_ears"
+"#;
+        let m = AdapterManifest::from_toml_str(raw).expect("valid manifest");
+        assert_eq!(m.id, "kiro");
+        assert_eq!(m.transport, TransportKind::AcpStdio);
+        assert!(m.binary.unwrap().windows_prefer_wsl);
+        assert_eq!(m.capabilities.native_spec_format.as_deref(), Some("kiro_ears"));
+    }
+
+    #[test]
+    fn rejects_external_transport_without_binary() {
+        let raw = r#"
+schema_version = 1
+id = "broken"
+display_name = "Broken"
+transport = "acp_stdio"
+"#;
+        let err = AdapterManifest::from_toml_str(raw).unwrap_err();
+        assert!(matches!(err, ManifestError::MissingBinary(TransportKind::AcpStdio)));
+    }
+}

@@ -1,0 +1,30 @@
+# Cross-platform line-ending normalization (Windows <-> macOS <-> Linux)
+* text=auto eol=lf
+
+# Rust, TypeScript, Web, Config & Docs strictly LF
+*.rs text eol=lf
+*.toml text eol=lf
+*.ts text eol=lf
+*.tsx text eol=lf
+*.js text eol=lf
+*.mjs text eol=lf
+*.json text eol=lf
+*.md text eol=lf
+*.yml text eol=lf
+*.yaml text eol=lf
+*.sh text eol=lf
+*.sql text eol=lf
+
+# Windows scripts strictly CRLF
+*.ps1 text eol=crlf
+*.bat text eol=crlf
+*.cmd text eol=crlf
+
+# Binary files
+*.png binary
+*.jpg binary
+*.webp binary
+*.ico binary
+*.icns binary
+*.woff2 binary
+*.db binary
