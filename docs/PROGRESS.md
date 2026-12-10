@@ -8,9 +8,9 @@
 ## Current Snapshot
 - **Last Updated:** 2026-12-10
 - **Repository:** `https://github.com/tranmanhtoan/anvil` (Private, branch `main`)
-- **Phase 1 MVP Progress:** **~32%** (M1 done, M2.1 done)
+- **Phase 1 MVP Progress:** **~38%** (M1 done, M2.1 + M2.2 done)
 - **Overall 100x Roadmap Progress:** **~8–10%**
-- **Verified Test Baseline:** `cargo test --workspace` → **20/20 passed, 0 failed, 0 warnings**
+- **Verified Test Baseline:** `cargo test --workspace` → **28/28 passed, 0 failed, 0 warnings**
 
 ---
 
@@ -18,14 +18,16 @@
 | Milestone | Status | Completion | Key Artifacts |
 | :--- | :--- | :---: | :--- |
 | **M1:** Daemon Spine, SQLite Store, Worktree Shadow-Git, Adapters & Mock | **DONE** | 100% | `core-protocol`, `core-store`, `core-worktree`, `core-adapters`, `daemon`, `cli`, `adapters/*.adapter.toml` |
-| **M2:** Host Broker, OS Sandbox, Kiro Spec DAG & 4 Live CLI Adapters | **IN PROGRESS** | 25% (M2.1 done) | `core-broker` ✅, `core-sandbox`, `core-spec`, ACP/RPC/NDJSON runners |
+| **M2:** Host Broker, OS Sandbox, Kiro Spec DAG & 4 Live CLI Adapters | **IN PROGRESS** | 50% (M2.1, M2.2 done) | `core-broker` ✅, `core-sandbox` ✅, `core-spec`, ACP/RPC/NDJSON runners |
 | **M3:** Built-In Rust Local Harness (Layer A) & Tree-sitter Context | **NOT STARTED** | 0% | `core-context`, `local-harness` |
 | **M4:** Spec & Mission Control UI (React 19 Web + Tauri v2 Desktop) | **NOT STARTED** | 0% | `apps/desktop` |
 
 ---
 
 ## Exact Next Task to Pick Up
-**M2.2 — `crates/core-sandbox`** (OS process isolation), then M2.3 (live ACP/RPC/NDJSON adapters, routed through `anvil_broker::Broker::authorize`), M2.4 (`core-spec`). M3.2 (`local-harness`) is a parallelizable alternative; it should call `Broker::authorize` for every tool.
+**M2.3** (live ACP/RPC/NDJSON adapters), then M2.4 (live ACP/RPC/NDJSON adapters, routed through `anvil_broker::Broker::authorize`), M2.4 (`core-spec`). M3.2 (`local-harness`) is a parallelizable alternative; it should call `Broker::authorize` for every tool.
+
+M2.2 notes: `anvil_sandbox::SandboxedCommand::new(prog, SandboxPolicy).run()` wraps with seatbelt (macOS), bwrap (Linux, errors if missing; pass `Backend::None` to opt out) or job-object-only (Windows; `Backend::Wsl` for `windows_prefer_wsl` adapters). Process tree is killed on timeout and on future drop. Seatbelt/bwrap/WSL are verified only as generated argv/profile text on this Windows box; run `cargo test -p anvil-sandbox` on macOS/Linux to exercise them. `SandboxPolicy::check_write` is the path check the broker/harness must call before fs writes. Not yet wired into the broker or adapters (M2.3). WSL path translation is not done.
 
 M2.1 notes for the next agent:
 - `Broker::authorize(&ToolRequest)` = autonomy matrix → `PreToolUse` hooks (exit 2 blocks) → suspended approval (`approvals` table, `GET /v1/approvals`, `POST /v1/approvals/{id}/resolve`, AG-UI `APPROVAL_REQUESTED`/`APPROVAL_RESOLVED`). `git_push` needs approval even at `high`.
@@ -36,6 +38,7 @@ M2.1 notes for the next agent:
 
 ---
 ## Verified Milestone Log
+- **M2.2 (2026-12-10) — `core-sandbox` complete:** new crate `anvil-sandbox` (`SandboxPolicy` + `check_write`, Seatbelt profile + bwrap argv generators, WSL wrapper, Windows Job Object / unix process-group tree reaper, timeout + cancel kill). +8 tests (28 total).
 - **M2.1 (2026-12-10) — `core-broker` complete:** new crate `anvil-broker` (autonomy matrix, Hook Bus with `.kiro/hooks/*.json` + `.anvil/hooks.toml`, exit-2 block, re-entrancy cap 3, fail-closed `Pre*` timeouts, sliding-window turn limiter, `SecretStore`); `approvals` table in `anvil-store`; approval endpoints + frames in `anvild`. +12 tests (20 total).
 - **`ec42e28` (2026-12-09) — Milestone 1 Complete:**
   - Scaffolded 6 Rust crates (`anvil-protocol`, `anvil-store`, `anvil-worktree`, `anvil-adapters`, `anvil-daemon`, `anvil-cli`) + 6 `adapters/*.adapter.toml` + MIT License + GitHub Actions CI + `.gitattributes`.

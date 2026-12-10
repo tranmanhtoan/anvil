@@ -19,7 +19,7 @@
 
 ---
 
-### Milestone 2: Host Broker, OS Sandbox, Kiro Spec DAG & 4 Live External Adapters — **[IN PROGRESS — M2.1 done]**
+### Milestone 2: Host Broker, OS Sandbox, Kiro Spec DAG & 4 Live External Adapters — **[IN PROGRESS — M2.1, M2.2 done]**
 
 #### M2.1 — `crates/core-broker`: Security Choke Point, Hook Bus & Approval Inbox — **[DONE]**
 - [x] Add `crates/core-broker` to workspace `Cargo.toml`.
@@ -32,14 +32,14 @@
 - [x] Implement **Turn Rate-Limiter** (e.g., max configurable turns/min per session) + **BYOK Secret Store** wrapper (`keyring-rs`, never logging plaintext keys). *(Done: `SecretStore` trait + redacted in-memory impl; OS-keychain `keyring-rs` backend deferred to first live BYOK adapter.)*
 - [x] **DoD Tests:** Unit tests verifying exit-2 hook blocks a tool call, exit-0 injects stdout, re-entrancy cap triggers at depth 3, and `low` autonomy pauses a shell command until approved via HTTP API.
 
-#### M2.2 — `crates/core-sandbox`: Cross-Platform Process Isolation
-- [ ] Add `crates/core-sandbox` to workspace `Cargo.toml`.
-- [ ] Define `SandboxPolicy` (`worktree_root`, `readonly_paths`, `deny_paths` defaulting to `~/.ssh`, `~/.aws`, `~/.gnupg`, `allow_network`, `timeout_ms`) and `SandboxedCommand` builder.
-- [ ] Implement OS backends behind `#[cfg(target_os = ...)]`:
+#### M2.2 — `crates/core-sandbox`: Cross-Platform Process Isolation — **[DONE]**
+- [x] Add `crates/core-sandbox` to workspace `Cargo.toml`.
+- [x] Define `SandboxPolicy` (`worktree_root`, `readonly_paths`, `deny_paths` defaulting to `~/.ssh`, `~/.aws`, `~/.gnupg`, `allow_network`, `timeout_ms`) and `SandboxedCommand` builder.
+- [x] Implement OS backends behind `#[cfg(target_os = ...)]`:
   - **macOS:** `sandbox-exec` (Seatbelt SBPL generated profile confining writes to `worktree_root` and denying `~/.ssh`, `~/.aws`).
   - **Linux:** `bwrap` (Bubblewrap) bind-mounting `worktree_root` RW and system libs RO + `--unshare-net` when `allow_network = false`.
   - **Windows:** Win32 **Job Object** (`KILL_ON_JOB_CLOSE`) for guaranteed process-tree reaping + optional **WSL2 Bridge** runner (`wsl.exe -e ...`) when an adapter sets `windows_prefer_wsl = true` (e.g., `kiro-cli`) or when Linux sandbox parity is requested.
-- [ ] **DoD Tests:** Verify spawned child process trees are cleanly killed on cancel/timeout and `SandboxPolicy` rejects writes outside `worktree_root`.
+- [x] **DoD Tests:** Verify spawned child process trees are cleanly killed on cancel/timeout and `SandboxPolicy` rejects writes outside `worktree_root`.
 
 #### M2.3 — Live 3-Tier External Subprocess Adapters (`crates/core-adapters`)
 - [ ] Implement **Tier 2 — ACP Stdio Runner (`src/acp.rs`)** speaking JSON-RPC 2.0 NDJSON over child `stdin`/`stdout` (handshake `initialize`, `session/new`, `session/prompt`, handling client-mediated `fs/read_text_file`, `fs/write_text_file`, `terminal/create`, `session/request_permission` routed through `core-broker`!).

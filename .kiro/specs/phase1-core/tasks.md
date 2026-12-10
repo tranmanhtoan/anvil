@@ -11,7 +11,7 @@
 
 ## Wave 2 — Security Broker & Sandbox (Milestone 2A) [depends_on: 1.5]
 - [x] `2.1` Implement `crates/core-broker` (Graded Autonomy Gate, Approval Inbox API, Universal Hook Bus exit-2, Rate Limiter, `keyring-rs`)
-- [ ] `2.2` Implement `crates/core-sandbox` (macOS Seatbelt, Linux `bwrap`+Landlock, Windows Job Objects + WSL2 Bridge)
+- [x] `2.2` Implement `crates/core-sandbox` (macOS Seatbelt, Linux `bwrap`+Landlock, Windows Job Objects + WSL2 Bridge)
 
 ## Wave 3 — Live Adapters, Specs & Local Harness (Milestones 2B & 3 — Parallelizable) [depends_on: 2.1, 2.2]
 - [ ] `3.1` Implement live ACP Stdio (`kiro`, `antigravity`), Native RPC (`codex`), and NDJSON (`claude-code`) runners in `crates/core-adapters`
