@@ -8,9 +8,9 @@
 ## Current Snapshot
 - **Last Updated:** 2026-12-10
 - **Repository:** `https://github.com/tranmanhtoan/anvil` (Private, branch `main`)
-- **Phase 1 MVP Progress:** **~38%** (M1 done, M2.1 + M2.2 done)
+- **Phase 1 MVP Progress:** **~45%** (M1, M2.1, M2.2 done; M2.3 mostly done)
 - **Overall 100x Roadmap Progress:** **~8–10%**
-- **Verified Test Baseline:** `cargo test --workspace` → **28/28 passed, 0 failed, 0 warnings**
+- **Verified Test Baseline:** `cargo test --workspace` → **37/37 passed, 0 failed, 0 warnings**
 
 ---
 
@@ -18,15 +18,22 @@
 | Milestone | Status | Completion | Key Artifacts |
 | :--- | :--- | :---: | :--- |
 | **M1:** Daemon Spine, SQLite Store, Worktree Shadow-Git, Adapters & Mock | **DONE** | 100% | `core-protocol`, `core-store`, `core-worktree`, `core-adapters`, `daemon`, `cli`, `adapters/*.adapter.toml` |
-| **M2:** Host Broker, OS Sandbox, Kiro Spec DAG & 4 Live CLI Adapters | **IN PROGRESS** | 50% (M2.1, M2.2 done) | `core-broker` ✅, `core-sandbox` ✅, `core-spec`, ACP/RPC/NDJSON runners |
+| **M2:** Host Broker, OS Sandbox, Kiro Spec DAG & 4 Live CLI Adapters | **IN PROGRESS** | 75% (M2.1, M2.2, M2.3 minus Codex) | `core-broker` ✅, `core-sandbox` ✅, `core-spec`, ACP/RPC/NDJSON runners |
 | **M3:** Built-In Rust Local Harness (Layer A) & Tree-sitter Context | **NOT STARTED** | 0% | `core-context`, `local-harness` |
 | **M4:** Spec & Mission Control UI (React 19 Web + Tauri v2 Desktop) | **NOT STARTED** | 0% | `apps/desktop` |
 
 ---
 
 ## Exact Next Task to Pick Up
-**M2.3** (live ACP/RPC/NDJSON adapters), then M2.4 (live ACP/RPC/NDJSON adapters, routed through `anvil_broker::Broker::authorize`), M2.4 (`core-spec`). M3.2 (`local-harness`) is a parallelizable alternative; it should call `Broker::authorize` for every tool.
+1. **M2.3 remainder: Tier 1 Codex native RPC runner** (`crates/core-adapters/src/codex_rpc.rs`, `codex app-server`). Not started: the app-server wire format was not available offline, so verify it against current Codex docs before coding. The `NativeRpc` transport still returns 501 in `anvild`.
+2. **M2.4 `core-spec`** (EARS/tasks parser + wave DAG scheduler), or **M3.2 `local-harness`** in parallel.
 
+M2.3 notes:
+- `AcpAdapter` (kiro, antigravity): per `run_turn` it spawns the agent, does `initialize` → `session/new` → `session/prompt`, and answers `fs/read_text_file`, `fs/write_text_file` and `session/request_permission` itself. Each one goes through `SandboxPolicy::check_read/check_write` and `Broker::authorize` (so autonomy, hooks, approvals all apply). `terminal/*` is not offered (`terminal: false`). Unknown ACP tool kinds map to `shell_build`.
+- `NdjsonAdapter` (claude-code) is observational only: `claude -p` cannot ask permission mid-turn, so tool calls are recorded but not gated. Use the CLI's own permission flags.
+- Known limits: one agent process per turn (no memory across turns; use `session/load` or a process pool later), `native_session_id` is not stored, external CLIs run without filesystem confinement (they need their own config dirs), WSL mode does not translate worktree paths, `cost_usd` is 0 for ACP.
+- `TurnInput` gained `autonomy_tier`. `GET /v1/adapters/health` runs each manifest healthcheck.
+- Tests use `anvil-fake-agent` (a scripted bin in `core-adapters`), never real CLIs. Real kiro/claude have not been run against these runners; try them manually before relying on them.
 M2.2 notes: `anvil_sandbox::SandboxedCommand::new(prog, SandboxPolicy).run()` wraps with seatbelt (macOS), bwrap (Linux, errors if missing; pass `Backend::None` to opt out) or job-object-only (Windows; `Backend::Wsl` for `windows_prefer_wsl` adapters). Process tree is killed on timeout and on future drop. Seatbelt/bwrap/WSL are verified only as generated argv/profile text on this Windows box; run `cargo test -p anvil-sandbox` on macOS/Linux to exercise them. `SandboxPolicy::check_write` is the path check the broker/harness must call before fs writes. Not yet wired into the broker or adapters (M2.3). WSL path translation is not done.
 
 M2.1 notes for the next agent:
@@ -38,6 +45,7 @@ M2.1 notes for the next agent:
 
 ---
 ## Verified Milestone Log
+- **M2.3 partial (2026-12-10):** ACP stdio runner, NDJSON runner, adapter healthcheck endpoint, `SandboxedCommand::spawn`, `SandboxPolicy::check_read`; +9 tests (37 total). Codex RPC runner not done.
 - **M2.2 (2026-12-10) — `core-sandbox` complete:** new crate `anvil-sandbox` (`SandboxPolicy` + `check_write`, Seatbelt profile + bwrap argv generators, WSL wrapper, Windows Job Object / unix process-group tree reaper, timeout + cancel kill). +8 tests (28 total).
 - **M2.1 (2026-12-10) — `core-broker` complete:** new crate `anvil-broker` (autonomy matrix, Hook Bus with `.kiro/hooks/*.json` + `.anvil/hooks.toml`, exit-2 block, re-entrancy cap 3, fail-closed `Pre*` timeouts, sliding-window turn limiter, `SecretStore`); `approvals` table in `anvil-store`; approval endpoints + frames in `anvild`. +12 tests (20 total).
 - **`ec42e28` (2026-12-09) — Milestone 1 Complete:**

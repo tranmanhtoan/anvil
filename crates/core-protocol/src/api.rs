@@ -81,3 +81,18 @@ pub struct StateSnapshotResponse {
     pub projects: Vec<Project>,
     pub sessions: Vec<Session>,
 }
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct AdapterHealth {
+    pub id: String,
+    /// The engine binary was found and started.
+    pub installed: bool,
+    /// The healthcheck command exited 0 within its timeout.
+    pub ok: bool,
+    pub detail: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct AdaptersHealthResponse {
+    pub adapters: Vec<AdapterHealth>,
+}

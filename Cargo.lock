@@ -74,8 +74,12 @@ dependencies = [
 name = "anvil-adapters"
 version = "0.1.0"
 dependencies = [
+ "anvil-broker",
  "anvil-protocol",
+ "anvil-sandbox",
+ "anvil-store",
  "async-trait",
+ "futures-util",
  "serde",
  "serde_json",
  "tempfile",

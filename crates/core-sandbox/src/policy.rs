@@ -6,6 +6,8 @@ use thiserror::Error;
 pub enum SandboxError {
     #[error("write outside worktree is not allowed: {0}")]
     WriteDenied(PathBuf),
+    #[error("read outside worktree is not allowed: {0}")]
+    ReadDenied(PathBuf),
     #[error("no sandbox backend available: {0}")]
     BackendUnavailable(String),
     #[error("spawn failed: {0}")]
@@ -38,9 +40,10 @@ impl SandboxPolicy {
         }
     }
 
-    /// Ok only if `path` resolves inside `worktree_root` and not inside a deny/readonly path.
-    /// Relative paths are taken relative to the worktree. `..` and symlinks are resolved first.
-    pub fn check_write(&self, path: &Path) -> Result<(), SandboxError> {
+    /// Returns the resolved path if it is inside `worktree_root` and not inside a
+    /// deny/readonly path. Relative paths are taken relative to the worktree; `..` and
+    /// symlinks are resolved first.
+    pub fn check_write(&self, path: &Path) -> Result<PathBuf, SandboxError> {
         let root = resolve(&self.worktree_root, &self.worktree_root);
         let target = resolve(&root, path);
         // ponytail: `starts_with` is case-sensitive for non-prefix components, so a differently
@@ -53,7 +56,18 @@ impl SandboxPolicy {
         if !target.starts_with(&root) || blocked {
             return Err(SandboxError::WriteDenied(target));
         }
-        Ok(())
+        Ok(target)
+    }
+
+    /// Like [`check_write`](Self::check_write) but readonly paths inside the worktree stay readable.
+    pub fn check_read(&self, path: &Path) -> Result<PathBuf, SandboxError> {
+        let root = resolve(&self.worktree_root, &self.worktree_root);
+        let target = resolve(&root, path);
+        let blocked = self.deny_paths.iter().any(|p| target.starts_with(resolve(&root, p)));
+        if !target.starts_with(&root) || blocked {
+            return Err(SandboxError::ReadDenied(target));
+        }
+        Ok(target)
     }
 }
 
@@ -103,6 +117,9 @@ mod tests {
         assert!(p.check_write(&std::env::temp_dir().join("elsewhere.txt")).is_err());
         assert!(p.check_write(Path::new("secret/key")).is_err());
         assert!(p.check_write(Path::new("vendor/lib.rs")).is_err());
+        assert!(p.check_read(Path::new("vendor/lib.rs")).is_ok());
+        assert!(p.check_read(Path::new("secret/key")).is_err());
+        assert!(p.check_read(Path::new("../x")).is_err());
     }
 
     #[test]

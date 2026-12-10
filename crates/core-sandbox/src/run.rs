@@ -51,9 +51,7 @@ impl SandboxedCommand {
         self
     }
 
-    /// Runs to completion or until `timeout_ms`; the whole process tree is killed on timeout,
-    /// and also if this future is dropped (cancel).
-    pub async fn run(self) -> Result<SandboxOutput, SandboxError> {
+    fn launch(self, piped_stdin: bool) -> Result<(tokio::process::Child, TreeGuard, u64), SandboxError> {
         let backend = match self.backend {
             Some(b) => b,
             None => Backend::detect()?,
@@ -64,7 +62,7 @@ impl SandboxedCommand {
         cmd.args(args)
             .current_dir(cwd)
             .envs(self.env)
-            .stdin(Stdio::null())
+            .stdin(if piped_stdin { Stdio::piped() } else { Stdio::null() })
             .stdout(Stdio::piped())
             .stderr(Stdio::piped())
             .kill_on_drop(true);
@@ -77,12 +75,22 @@ impl SandboxedCommand {
         let guard = TreeGuard::attach(child.raw_handle().ok_or_else(|| {
             std::io::Error::other("child already exited before job assignment")
         })?)?;
+        Ok((child, guard, self.policy.timeout_ms))
+    }
 
-        let wait = tokio::time::timeout(
-            Duration::from_millis(self.policy.timeout_ms),
-            child.wait_with_output(),
-        )
-        .await;
+    /// Starts a long-lived child with piped stdin/stdout/stderr (for stdio protocols).
+    /// Dropping the returned value kills the whole process tree.
+    pub fn spawn(self) -> Result<SandboxedChild, SandboxError> {
+        let (child, guard, _) = self.launch(true)?;
+        Ok(SandboxedChild { child, guard })
+    }
+
+    /// Runs to completion or until `timeout_ms`; the whole process tree is killed on timeout,
+    /// and also if this future is dropped (cancel).
+    pub async fn run(self) -> Result<SandboxOutput, SandboxError> {
+        let (child, guard, timeout_ms) = self.launch(false)?;
+        let wait =
+            tokio::time::timeout(Duration::from_millis(timeout_ms), child.wait_with_output()).await;
         match wait {
             Ok(out) => {
                 let out = out?;
@@ -102,6 +110,17 @@ impl SandboxedCommand {
     }
 }
 
+/// A spawned child whose whole process tree dies when this value is dropped.
+pub struct SandboxedChild {
+    pub child: tokio::process::Child,
+    guard: TreeGuard,
+}
+
+impl SandboxedChild {
+    pub fn kill_tree(&self) {
+        self.guard.kill();
+    }
+}
 #[cfg(test)]
 mod tests {
     use super::*;

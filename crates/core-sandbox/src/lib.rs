@@ -5,5 +5,5 @@ mod tree;
 mod wrap;
 
 pub use policy::{SandboxError, SandboxPolicy};
-pub use run::{SandboxOutput, SandboxedCommand};
+pub use run::{SandboxOutput, SandboxedChild, SandboxedCommand};
 pub use wrap::{Backend, bwrap_args, seatbelt_profile};

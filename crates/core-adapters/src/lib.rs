@@ -2,7 +2,15 @@ use std::collections::BTreeMap;
 use std::fs;
 use std::path::{Path, PathBuf};
 
-use anvil_protocol::{AdapterManifest, EventKind, ManifestError};
+use anvil_protocol::{AdapterManifest, AutonomyTier, EventKind, ManifestError};
+pub mod acp;
+pub mod health;
+pub mod ndjson;
+
+pub use acp::AcpAdapter;
+pub use health::check_all as check_health;
+pub use ndjson::NdjsonAdapter;
+
 use async_trait::async_trait;
 use serde_json::{Value, json};
 use thiserror::Error;
@@ -23,6 +31,26 @@ pub enum AdapterError {
     NotYetImplemented(String, anvil_protocol::TransportKind),
     #[error("mock script error: {0}")]
     Execution(String),
+}
+
+/// Spawns an external engine CLI with piped stdio. Runs through `wsl.exe` on Windows when the
+/// manifest sets `windows_prefer_wsl`. Only process-tree reaping applies: these CLIs need
+/// their own config dirs, so filesystem confinement is done by mediating their fs requests.
+// ponytail: WSL mode does not translate the Windows worktree path yet.
+pub(crate) fn spawn_external(
+    bin: &anvil_protocol::BinaryConfig,
+    policy: anvil_sandbox::SandboxPolicy,
+) -> AdapterResult<anvil_sandbox::SandboxedChild> {
+    let backend = if cfg!(windows) && bin.windows_prefer_wsl {
+        anvil_sandbox::Backend::Wsl
+    } else {
+        anvil_sandbox::Backend::None
+    };
+    anvil_sandbox::SandboxedCommand::new(bin.command.clone(), policy)
+        .args(bin.args.iter().cloned())
+        .backend(backend)
+        .spawn()
+        .map_err(|e| AdapterError::Execution(e.to_string()))
 }
 
 pub type AdapterResult<T> = Result<T, AdapterError>;
@@ -81,6 +109,7 @@ pub struct TurnInput {
     pub session_id: String,
     pub worktree_path: PathBuf,
     pub prompt: String,
+    pub autonomy_tier: AutonomyTier,
 }
 
 #[derive(Debug, Clone)]
@@ -208,6 +237,7 @@ mod tests {
                 session_id: "s1".into(),
                 worktree_path: dir.path().to_path_buf(),
                 prompt: "write:src/hello.txt:hello world".into(),
+                autonomy_tier: AutonomyTier::Low,
             })
             .await
             .expect("write turn");
@@ -222,6 +252,7 @@ mod tests {
                 session_id: "s1".into(),
                 worktree_path: dir.path().to_path_buf(),
                 prompt: "write:../escape.txt:pwn".into(),
+                autonomy_tier: AutonomyTier::Low,
             })
             .await
             .unwrap_err();

@@ -4,7 +4,10 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use anvil_broker::{Broker, BrokerError, HookBus, TurnRateLimiter};
-use anvil_adapters::{AdapterError, AdapterRegistry, EngineAdapter, MockReplayAdapter, TurnInput};
+use anvil_adapters::{
+    AcpAdapter, AdapterError, AdapterRegistry, EngineAdapter, MockReplayAdapter, NdjsonAdapter,
+    TurnInput,
+};
 use anvil_protocol::{
     AdaptersResponse, ApprovalStatus, ApprovalsResponse, ResolveApprovalRequest, AgUiFrame, CreateProjectRequest, CreateSessionRequest, EventKind,
     ForkSessionRequest, ForkSessionResponse, HandoffPacket, HealthResponse, RewindRequest,
@@ -70,6 +73,12 @@ impl AppState {
             .ok_or_else(|| ApiError::BadRequest(format!("unknown engine '{engine_id}'")))?;
         match manifest.transport {
             anvil_protocol::TransportKind::Mock => Ok(Box::new(MockReplayAdapter)),
+            anvil_protocol::TransportKind::AcpStdio => {
+                Ok(Box::new(AcpAdapter::new(manifest.clone(), self.broker.clone())))
+            }
+            anvil_protocol::TransportKind::NdjsonStdio => {
+                Ok(Box::new(NdjsonAdapter::new(manifest.clone())))
+            }
             other => Err(ApiError::from(AdapterError::NotYetImplemented(
                 manifest.id.clone(),
                 other,
@@ -114,7 +123,7 @@ impl From<AdapterError> for ApiError {
         match err {
             AdapterError::UnknownEngine(e) => Self::BadRequest(format!("unknown engine '{e}'")),
             AdapterError::NotYetImplemented(id, t) => Self::NotImplemented(format!(
-                "adapter '{id}' ({t:?}) is registered; live execution lands in Milestone 2/3"
+                "adapter '{id}' ({t:?}) is registered; live execution for this transport is not implemented yet"
             )),
             AdapterError::Execution(m) => Self::BadRequest(m),
             other => Self::Internal(other.to_string()),
@@ -141,6 +150,7 @@ pub fn build_router(state: AppState) -> Router {
     Router::new()
         .route("/v1/health", get(health))
         .route("/v1/adapters", get(list_adapters))
+        .route("/v1/adapters/health", get(adapters_health))
         .route("/v1/state", get(state_snapshot))
         .route("/v1/stream", get(ag_ui_stream))
         .route("/v1/approvals", get(list_approvals))
@@ -170,6 +180,11 @@ async fn list_adapters(State(state): State<AppState>) -> Json<AdaptersResponse> 
     })
 }
 
+async fn adapters_health(State(state): State<AppState>) -> Json<anvil_protocol::AdaptersHealthResponse> {
+    Json(anvil_protocol::AdaptersHealthResponse {
+        adapters: anvil_adapters::check_health(state.adapters.list()).await,
+    })
+}
 async fn state_snapshot(
     State(state): State<AppState>,
 ) -> Result<Json<StateSnapshotResponse>, ApiError> {
@@ -370,6 +385,7 @@ async fn send_turn(
             session_id: session.id.clone(),
             worktree_path: PathBuf::from(&session.worktree_path),
             prompt: req.prompt,
+            autonomy_tier: session.autonomy_tier,
         })
         .await;
 
@@ -587,6 +603,12 @@ mod tests {
         assert_eq!(h.status, "ok");
         assert_eq!(h.telemetry, "disabled");
         assert!(h.adapters_loaded >= 6);
+        let health: anvil_protocol::AdaptersHealthResponse = client
+            .get(format!("{base}/v1/adapters/health"))
+            .send().await.unwrap().json().await.unwrap();
+        let mock = health.adapters.iter().find(|a| a.id == "mock").unwrap();
+        assert!(mock.ok && mock.installed);
+        assert_eq!(health.adapters.len(), h.adapters_loaded);
 
         // 2. Register project
         let proj: anvil_protocol::Project = client

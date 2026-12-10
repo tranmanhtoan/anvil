@@ -7,12 +7,20 @@ repository.workspace = true
 rust-version.workspace = true
 
 [dependencies]
+anvil-broker = { path = "../core-broker" }
 anvil-protocol = { path = "../core-protocol" }
+anvil-sandbox = { path = "../core-sandbox" }
 async-trait.workspace = true
+futures-util.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 thiserror.workspace = true
+tokio.workspace = true
 
 [dev-dependencies]
+anvil-store = { path = "../core-store" }
 tempfile.workspace = true
-tokio.workspace = true
+
+[[bin]]
+name = "anvil-fake-agent"
+path = "src/bin/anvil-fake-agent.rs"
