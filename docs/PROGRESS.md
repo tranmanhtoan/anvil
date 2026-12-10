@@ -8,9 +8,9 @@
 ## Current Snapshot
 - **Last Updated:** 2026-12-10
 - **Repository:** `https://github.com/tranmanhtoan/anvil` (Private, branch `main`)
-- **Phase 1 MVP Progress:** **~25%** (Milestone 1/4 complete)
+- **Phase 1 MVP Progress:** **~32%** (M1 done, M2.1 done)
 - **Overall 100x Roadmap Progress:** **~8–10%**
-- **Verified Test Baseline:** `cargo test --workspace` → **8/8 passed, 0 failed, 0 warnings**
+- **Verified Test Baseline:** `cargo test --workspace` → **20/20 passed, 0 failed, 0 warnings**
 
 ---
 
@@ -18,20 +18,25 @@
 | Milestone | Status | Completion | Key Artifacts |
 | :--- | :--- | :---: | :--- |
 | **M1:** Daemon Spine, SQLite Store, Worktree Shadow-Git, Adapters & Mock | **DONE** | 100% | `core-protocol`, `core-store`, `core-worktree`, `core-adapters`, `daemon`, `cli`, `adapters/*.adapter.toml` |
-| **M2:** Host Broker, OS Sandbox, Kiro Spec DAG & 4 Live CLI Adapters | **NOT STARTED** | 0% | `core-broker`, `core-sandbox`, `core-spec`, ACP/RPC/NDJSON runners |
+| **M2:** Host Broker, OS Sandbox, Kiro Spec DAG & 4 Live CLI Adapters | **IN PROGRESS** | 25% (M2.1 done) | `core-broker` ✅, `core-sandbox`, `core-spec`, ACP/RPC/NDJSON runners |
 | **M3:** Built-In Rust Local Harness (Layer A) & Tree-sitter Context | **NOT STARTED** | 0% | `core-context`, `local-harness` |
 | **M4:** Spec & Mission Control UI (React 19 Web + Tauri v2 Desktop) | **NOT STARTED** | 0% | `apps/desktop` |
 
 ---
 
 ## Exact Next Task to Pick Up
-Start **Milestone 2 — Task M2.1 (`crates/core-broker`)** OR **Milestone 3 — Task M3.1/M3.2 (`crates/core-context` + `crates/local-harness`)** depending on user priority:
-1. **Recommended Next (M2.1):** Create `crates/core-broker` with Graded Autonomy gate, `approvals` table + HTTP resolve API in `anvild`, Universal Hook Bus (`PreToolUse` exit-2 hard block, re-entrancy cap), and turn rate-limiter.
-2. **Parallelizable Alternative (M3.2):** Create `crates/local-harness` with `Hashline` edit engine, Byte-0 KV-Prefix Stabilizer, Ollama/LM Studio/vLLM/oMLX streaming client, and prose-stall auto-nudge.
+**M2.2 — `crates/core-sandbox`** (OS process isolation), then M2.3 (live ACP/RPC/NDJSON adapters, routed through `anvil_broker::Broker::authorize`), M2.4 (`core-spec`). M3.2 (`local-harness`) is a parallelizable alternative; it should call `Broker::authorize` for every tool.
+
+M2.1 notes for the next agent:
+- `Broker::authorize(&ToolRequest)` = autonomy matrix → `PreToolUse` hooks (exit 2 blocks) → suspended approval (`approvals` table, `GET /v1/approvals`, `POST /v1/approvals/{id}/resolve`, AG-UI `APPROVAL_REQUESTED`/`APPROVAL_RESOLVED`). `git_push` needs approval even at `high`.
+- `anvild` builds the broker with an empty `HookBus`; load per-project hooks with `HookBus::load(project_root)` when adapters start routing tool calls (M2.3).
+- `POST /v1/sessions/{id}/turn` now returns 429 past 60 turns/min/session.
+- `SecretStore` has only an in-memory impl; add the `keyring-rs` backend with the first BYOK adapter.
+- Windows: `regex` was fetched via the corporate proxy; later builds work with `--offline`. `rustfmt`/`clippy` are not installed for the GNU toolchain here, so fmt/clippy were not run.
 
 ---
-
 ## Verified Milestone Log
+- **M2.1 (2026-12-10) — `core-broker` complete:** new crate `anvil-broker` (autonomy matrix, Hook Bus with `.kiro/hooks/*.json` + `.anvil/hooks.toml`, exit-2 block, re-entrancy cap 3, fail-closed `Pre*` timeouts, sliding-window turn limiter, `SecretStore`); `approvals` table in `anvil-store`; approval endpoints + frames in `anvild`. +12 tests (20 total).
 - **`ec42e28` (2026-12-09) — Milestone 1 Complete:**
   - Scaffolded 6 Rust crates (`anvil-protocol`, `anvil-store`, `anvil-worktree`, `anvil-adapters`, `anvil-daemon`, `anvil-cli`) + 6 `adapters/*.adapter.toml` + MIT License + GitHub Actions CI + `.gitattributes`.
   - Migrated clean repo out of OneDrive to `D:\VIBERCODE\anvil` and pushed to `https://github.com/tranmanhtoan/anvil`.

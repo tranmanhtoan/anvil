@@ -78,7 +78,14 @@ pub enum AgUiFrame {
         session_id: String,
         status: crate::SessionStatus,
     },
+    ApprovalRequested {
+        approval: crate::Approval,
+    },
+    ApprovalResolved {
+        approval: crate::Approval,
+    },
     Heartbeat {
         ts: DateTime<Utc>,
     },
 }
+

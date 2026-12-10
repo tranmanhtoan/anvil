@@ -3,9 +3,10 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::Duration;
 
+use anvil_broker::{Broker, BrokerError, HookBus, TurnRateLimiter};
 use anvil_adapters::{AdapterError, AdapterRegistry, EngineAdapter, MockReplayAdapter, TurnInput};
 use anvil_protocol::{
-    AdaptersResponse, AgUiFrame, CreateProjectRequest, CreateSessionRequest, EventKind,
+    AdaptersResponse, ApprovalStatus, ApprovalsResponse, ResolveApprovalRequest, AgUiFrame, CreateProjectRequest, CreateSessionRequest, EventKind,
     ForkSessionRequest, ForkSessionResponse, HandoffPacket, HealthResponse, RewindRequest,
     RewindResponse, SendTurnRequest, SendTurnResponse, SessionStatus, StateSnapshotResponse,
 };
@@ -31,6 +32,7 @@ pub struct AppState {
     pub worktrees: WorktreeManager,
     pub adapters: Arc<AdapterRegistry>,
     pub events_tx: broadcast::Sender<AgUiFrame>,
+    pub broker: Arc<Broker>,
 }
 
 impl AppState {
@@ -41,11 +43,19 @@ impl AppState {
         let worktrees = WorktreeManager::new(data_dir);
         let adapters = Arc::new(AdapterRegistry::load_dir(adapters_dir.as_ref())?);
         let (events_tx, _) = broadcast::channel(256);
+        // ponytail: hooks load per project root once live adapters route tool calls (M2.3); empty for now.
+        let broker = Arc::new(Broker::new(
+            store.clone(),
+            events_tx.clone(),
+            HookBus::default(),
+            TurnRateLimiter::per_minute(60),
+        ));
         Ok(Self {
             store,
             worktrees,
             adapters,
             events_tx,
+            broker,
         })
     }
 
@@ -74,6 +84,8 @@ pub enum ApiError {
     NotFound(String),
     NotImplemented(String),
     BudgetExceeded(String),
+    TooManyRequests(String),
+    Conflict(String),
     Internal(String),
 }
 
@@ -117,6 +129,8 @@ impl IntoResponse for ApiError {
             Self::NotFound(m) => (StatusCode::NOT_FOUND, m),
             Self::NotImplemented(m) => (StatusCode::NOT_IMPLEMENTED, m),
             Self::BudgetExceeded(m) => (StatusCode::PAYMENT_REQUIRED, m),
+            Self::Conflict(m) => (StatusCode::CONFLICT, m),
+            Self::TooManyRequests(m) => (StatusCode::TOO_MANY_REQUESTS, m),
             Self::Internal(m) => (StatusCode::INTERNAL_SERVER_ERROR, m),
         };
         (status, Json(json!({ "error": msg }))).into_response()
@@ -129,6 +143,8 @@ pub fn build_router(state: AppState) -> Router {
         .route("/v1/adapters", get(list_adapters))
         .route("/v1/state", get(state_snapshot))
         .route("/v1/stream", get(ag_ui_stream))
+        .route("/v1/approvals", get(list_approvals))
+        .route("/v1/approvals/{id}/resolve", post(resolve_approval))
         .route("/v1/projects", post(create_project).get(list_projects))
         .route("/v1/sessions", post(create_session).get(list_sessions))
         .route("/v1/sessions/{id}/events", get(list_session_events))
@@ -190,6 +206,39 @@ fn frame_to_sse(frame: AgUiFrame) -> Result<SseEvent, Infallible> {
     Ok(SseEvent::default().data(data))
 }
 
+#[derive(Deserialize)]
+struct ApprovalsQuery {
+    status: Option<String>,
+}
+
+async fn list_approvals(
+    State(state): State<AppState>,
+    Query(q): Query<ApprovalsQuery>,
+) -> Result<Json<ApprovalsResponse>, ApiError> {
+    let status = match q.status.as_deref() {
+        None | Some("") => None,
+        Some(s) => Some(
+            ApprovalStatus::parse(s)
+                .ok_or_else(|| ApiError::BadRequest(format!("unknown approval status '{s}'")))?,
+        ),
+    };
+    Ok(Json(ApprovalsResponse {
+        approvals: state.store.list_approvals(status)?,
+    }))
+}
+
+async fn resolve_approval(
+    State(state): State<AppState>,
+    AxumPath(id): AxumPath<String>,
+    Json(req): Json<ResolveApprovalRequest>,
+) -> Result<Json<anvil_protocol::Approval>, ApiError> {
+    match state.broker.resolve(&id, req.approve, req.note.as_deref()) {
+        Ok(a) => Ok(Json(a)),
+        Err(BrokerError::Store(e)) => Err(e.into()),
+        Err(e @ BrokerError::AlreadyResolved(_)) => Err(ApiError::Conflict(e.to_string())),
+        Err(e) => Err(ApiError::Internal(e.to_string())),
+    }
+}
 async fn create_project(
     State(state): State<AppState>,
     Json(req): Json<CreateProjectRequest>,
@@ -278,6 +327,9 @@ async fn send_turn(
     Json(req): Json<SendTurnRequest>,
 ) -> Result<Json<SendTurnResponse>, ApiError> {
     let session = state.store.get_session(&id)?;
+    state.broker.check_turn(&session.id).map_err(|retry| {
+        ApiError::TooManyRequests(format!("turn rate limit hit; retry in {}s", retry.as_secs() + 1))
+    })?;
     if let Some(limit) = session.budget_limit_usd {
         if session.spent_usd >= limit {
             return Err(ApiError::BudgetExceeded(format!(
@@ -639,5 +691,52 @@ mod tests {
         assert!(Path::new(&forked.session.worktree_path)
             .join("feature.rs")
             .exists());
+    }
+
+    #[tokio::test]
+    async fn approval_inbox_http_resolves_suspended_tool_call() {
+        use anvil_broker::{ToolCategory, ToolRequest, Verdict};
+        let data = tempfile::tempdir().unwrap();
+        let adapters_dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../adapters");
+        let state = AppState::new(data.path(), &adapters_dir).expect("app state");
+        let p = state.store.create_project("p", "/tmp/p", "main").unwrap();
+        let s = state
+            .store
+            .create_session(&p.id, None, "mock", "wt", "/tmp/wt", anvil_protocol::AutonomyTier::Low, None)
+            .unwrap();
+        let broker = state.broker.clone();
+        let app = build_router(state);
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let base = format!("http://{}", listener.local_addr().unwrap());
+        tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
+        let req = ToolRequest {
+            session_id: s.id,
+            tier: anvil_protocol::AutonomyTier::Low,
+            tool_name: "run_command".into(),
+            category: ToolCategory::ShellBuild,
+            subject: "cargo build".into(),
+            cwd: PathBuf::from("."),
+            hook_depth: 0,
+        };
+        let task = tokio::spawn(async move { broker.authorize(&req).await.unwrap() });
+        let client = reqwest::Client::new();
+        let pending = loop {
+            let r: ApprovalsResponse = client
+                .get(format!("{base}/v1/approvals?status=pending"))
+                .send().await.unwrap().json().await.unwrap();
+            if let Some(a) = r.approvals.into_iter().next() {
+                break a;
+            }
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        };
+        assert_eq!(pending.subject, "cargo build");
+        let url = format!("{base}/v1/approvals/{}/resolve", pending.id);
+        let ok = client.post(&url).json(&ResolveApprovalRequest { approve: true, note: None }).send().await.unwrap();
+        assert!(ok.status().is_success());
+        assert!(matches!(task.await.unwrap(), Verdict::Allowed { .. }));
+        let again = client.post(&url).json(&ResolveApprovalRequest { approve: false, note: None }).send().await.unwrap();
+        assert_eq!(again.status(), StatusCode::CONFLICT);
+        let missing = client.post(format!("{base}/v1/approvals/nope/resolve")).json(&ResolveApprovalRequest { approve: true, note: None }).send().await.unwrap();
+        assert_eq!(missing.status(), StatusCode::NOT_FOUND);
     }
 }

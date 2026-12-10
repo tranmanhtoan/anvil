@@ -5,6 +5,7 @@ members = [
     "crates/core-store",
     "crates/core-worktree",
     "crates/core-adapters",
+    "crates/core-broker",
     "crates/daemon",
     "crates/cli",
 ]
@@ -36,3 +37,4 @@ tower-http = { version = "0.6", features = ["cors", "trace"] }
 tracing = "0.1"
 tracing-subscriber = { version = "0.3", features = ["env-filter", "json"] }
 uuid = { version = "1.16", features = ["v4", "v7", "serde"] }
+

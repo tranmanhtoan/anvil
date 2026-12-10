@@ -2,7 +2,7 @@ use std::path::Path;
 use std::sync::{Arc, Mutex};
 
 use anvil_protocol::{
-    AutonomyTier, EventKind, Project, Session, SessionEvent, SessionStatus, SpecWaveState,
+    Approval, ApprovalStatus, AutonomyTier, EventKind, Project, Session, SessionEvent, SessionStatus, SpecWaveState,
     SpecWaveTask,
 };
 use chrono::{DateTime, TimeZone, Utc};
@@ -74,6 +74,17 @@ CREATE TABLE IF NOT EXISTS spec_waves (
     session_id TEXT REFERENCES sessions(id) ON DELETE SET NULL,
     state TEXT NOT NULL DEFAULT 'pending',
     UNIQUE(project_id, spec_path, task_key)
+);
+CREATE TABLE IF NOT EXISTS approvals (
+    id TEXT PRIMARY KEY,
+    session_id TEXT NOT NULL REFERENCES sessions(id) ON DELETE CASCADE,
+    tool_name TEXT NOT NULL,
+    category TEXT NOT NULL,
+    subject TEXT NOT NULL,
+    status TEXT NOT NULL DEFAULT 'pending',
+    note TEXT,
+    created_at INTEGER NOT NULL,
+    resolved_at INTEGER
 );
 "#;
 
@@ -333,6 +344,82 @@ impl Store {
         Ok(sha)
     }
 
+    pub fn create_approval(
+        &self,
+        session_id: &str,
+        tool_name: &str,
+        category: &str,
+        subject: &str,
+    ) -> StoreResult<Approval> {
+        let approval = Approval {
+            id: Uuid::now_v7().to_string(),
+            session_id: session_id.to_string(),
+            tool_name: tool_name.to_string(),
+            category: category.to_string(),
+            subject: subject.to_string(),
+            status: ApprovalStatus::Pending,
+            note: None,
+            created_at: Utc::now(),
+            resolved_at: None,
+        };
+        let conn = self.conn.lock().expect("store lock");
+        conn.execute(
+            "INSERT INTO approvals (id, session_id, tool_name, category, subject, status, created_at)
+             VALUES (?1, ?2, ?3, ?4, ?5, 'pending', ?6)",
+            params![
+                approval.id,
+                approval.session_id,
+                approval.tool_name,
+                approval.category,
+                approval.subject,
+                approval.created_at.timestamp_millis()
+            ],
+        )?;
+        Ok(approval)
+    }
+
+    pub fn get_approval(&self, id: &str) -> StoreResult<Approval> {
+        let conn = self.conn.lock().expect("store lock");
+        conn.query_row(
+            &format!("{APPROVAL_SELECT} WHERE id = ?1"),
+            params![id],
+            row_to_approval,
+        )
+        .optional()?
+        .ok_or_else(|| StoreError::NotFound(format!("approval {id}")))
+    }
+
+    pub fn list_approvals(&self, status: Option<ApprovalStatus>) -> StoreResult<Vec<Approval>> {
+        let conn = self.conn.lock().expect("store lock");
+        let mut stmt = conn.prepare(&format!(
+            "{APPROVAL_SELECT} WHERE (?1 IS NULL OR status = ?1) ORDER BY created_at, id"
+        ))?;
+        let rows = stmt.query_map(params![status.map(ApprovalStatus::as_str)], row_to_approval)?;
+        Ok(rows.collect::<Result<Vec<_>, _>>()?)
+    }
+
+    /// Resolves a pending approval. Returns `Ok(None)` if it was already resolved.
+    pub fn resolve_approval(
+        &self,
+        id: &str,
+        approve: bool,
+        note: Option<&str>,
+    ) -> StoreResult<Option<Approval>> {
+        let status = if approve { "approved" } else { "denied" };
+        let changed = {
+            let conn = self.conn.lock().expect("store lock");
+            conn.execute(
+                "UPDATE approvals SET status = ?2, note = ?3, resolved_at = ?4
+                 WHERE id = ?1 AND status = 'pending'",
+                params![id, status, note, Utc::now().timestamp_millis()],
+            )?
+        };
+        if changed == 0 {
+            self.get_approval(id)?;
+            return Ok(None);
+        }
+        self.get_approval(id).map(Some)
+    }
     pub fn upsert_spec_wave(&self, task: &SpecWaveTask) -> StoreResult<()> {
         let depends_json = serde_json::to_string(&task.depends_on)?;
         let conn = self.conn.lock().expect("store lock");
@@ -378,6 +465,23 @@ fn ts_ms_to_utc(ms: i64) -> DateTime<Utc> {
         .unwrap_or_else(Utc::now)
 }
 
+const APPROVAL_SELECT: &str = "SELECT id, session_id, tool_name, category, subject, status, note, created_at, resolved_at FROM approvals";
+
+fn row_to_approval(row: &rusqlite::Row<'_>) -> rusqlite::Result<Approval> {
+    let status: String = row.get(5)?;
+    let resolved: Option<i64> = row.get(8)?;
+    Ok(Approval {
+        id: row.get(0)?,
+        session_id: row.get(1)?,
+        tool_name: row.get(2)?,
+        category: row.get(3)?,
+        subject: row.get(4)?,
+        status: ApprovalStatus::parse(&status).unwrap_or(ApprovalStatus::Pending),
+        note: row.get(6)?,
+        created_at: ts_ms_to_utc(row.get(7)?),
+        resolved_at: resolved.map(ts_ms_to_utc),
+    })
+}
 fn row_to_project(row: &rusqlite::Row<'_>) -> rusqlite::Result<Project> {
     Ok(Project {
         id: row.get(0)?,
@@ -508,3 +612,4 @@ mod tests {
         assert_eq!(projects[0].name, "alpha");
     }
 }
+

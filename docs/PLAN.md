@@ -19,18 +19,18 @@
 
 ---
 
-### Milestone 2: Host Broker, OS Sandbox, Kiro Spec DAG & 4 Live External Adapters — **[NEXT UP — 0%]**
+### Milestone 2: Host Broker, OS Sandbox, Kiro Spec DAG & 4 Live External Adapters — **[IN PROGRESS — M2.1 done]**
 
-#### M2.1 — `crates/core-broker`: Security Choke Point, Hook Bus & Approval Inbox
-- [ ] Add `crates/core-broker` to workspace `Cargo.toml`.
-- [ ] Implement **Graded Autonomy Policy Evaluator** (`read_only` | `low` | `medium` | `high`) mapping tool categories (`fs_read`, `fs_write`, `shell_safe`, `shell_build`, `git_push`, `network`) to `Allow | RequireApproval | Deny`.
-- [ ] Implement **Approval Inbox Store** (`approvals` table in `core-store` + REST endpoints `GET /v1/approvals` and `POST /v1/approvals/{id}/resolve` + AG-UI `ApprovalRequested`/`ApprovalResolved` frames + async oneshot suspension so running turns wait cleanly for human approval).
-- [ ] Implement **Universal Hook Bus** parsing `.kiro/hooks/*.json` (v1 schema) and `.anvil/hooks.toml`:
+#### M2.1 — `crates/core-broker`: Security Choke Point, Hook Bus & Approval Inbox — **[DONE]**
+- [x] Add `crates/core-broker` to workspace `Cargo.toml`.
+- [x] Implement **Graded Autonomy Policy Evaluator** (`read_only` | `low` | `medium` | `high`) mapping tool categories (`fs_read`, `fs_write`, `shell_safe`, `shell_build`, `git_push`, `network`) to `Allow | RequireApproval | Deny`.
+- [x] Implement **Approval Inbox Store** (`approvals` table in `core-store` + REST endpoints `GET /v1/approvals` and `POST /v1/approvals/{id}/resolve` + AG-UI `ApprovalRequested`/`ApprovalResolved` frames + async oneshot suspension so running turns wait cleanly for human approval).
+- [x] Implement **Universal Hook Bus** parsing `.kiro/hooks/*.json` (v1 schema) and `.anvil/hooks.toml`:
   - Triggers: `PreToolUse`, `PostToolUse`, `PostFileSave`, `PreTaskExec`, `PostTaskExec`, `AgentStop`.
   - Regex `matcher` on tool name / file path.
   - Shell `command` runner: exit `0` returns `stdout` for tail context injection; **exit `2` hard-blocks** execution with `stderr` returned to the agent; enforce `max_reentrancy_depth = 3` and timeout caps.
-- [ ] Implement **Turn Rate-Limiter** (e.g., max configurable turns/min per session) + **BYOK Secret Store** wrapper (`keyring-rs`, never logging plaintext keys).
-- [ ] **DoD Tests:** Unit tests verifying exit-2 hook blocks a tool call, exit-0 injects stdout, re-entrancy cap triggers at depth 3, and `low` autonomy pauses a shell command until approved via HTTP API.
+- [x] Implement **Turn Rate-Limiter** (e.g., max configurable turns/min per session) + **BYOK Secret Store** wrapper (`keyring-rs`, never logging plaintext keys). *(Done: `SecretStore` trait + redacted in-memory impl; OS-keychain `keyring-rs` backend deferred to first live BYOK adapter.)*
+- [x] **DoD Tests:** Unit tests verifying exit-2 hook blocks a tool call, exit-0 injects stdout, re-entrancy cap triggers at depth 3, and `low` autonomy pauses a shell command until approved via HTTP API.
 
 #### M2.2 — `crates/core-sandbox`: Cross-Platform Process Isolation
 - [ ] Add `crates/core-sandbox` to workspace `Cargo.toml`.

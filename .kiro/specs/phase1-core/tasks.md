@@ -10,7 +10,7 @@
 - [x] `1.5` Implement `anvil-daemon` (`anvild` AG-UI SSE + REST API) and `anvil-cli` (`anvil`)
 
 ## Wave 2 — Security Broker & Sandbox (Milestone 2A) [depends_on: 1.5]
-- [ ] `2.1` Implement `crates/core-broker` (Graded Autonomy Gate, Approval Inbox API, Universal Hook Bus exit-2, Rate Limiter, `keyring-rs`)
+- [x] `2.1` Implement `crates/core-broker` (Graded Autonomy Gate, Approval Inbox API, Universal Hook Bus exit-2, Rate Limiter, `keyring-rs`)
 - [ ] `2.2` Implement `crates/core-sandbox` (macOS Seatbelt, Linux `bwrap`+Landlock, Windows Job Objects + WSL2 Bridge)
 
 ## Wave 3 — Live Adapters, Specs & Local Harness (Milestones 2B & 3 — Parallelizable) [depends_on: 2.1, 2.2]
