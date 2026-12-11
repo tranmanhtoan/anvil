@@ -9,6 +9,7 @@ members = [
     "crates/core-context",
     "crates/core-sandbox",
     "crates/core-spec",
+    "crates/local-harness",
     "crates/daemon",
     "crates/cli",
 ]

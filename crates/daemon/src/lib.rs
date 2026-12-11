@@ -91,6 +91,10 @@ impl AppState {
             anvil_protocol::TransportKind::NativeRpc => {
                 Ok(Box::new(CodexAdapter::new(manifest.clone(), self.broker.clone())))
             }
+            anvil_protocol::TransportKind::BuiltinLocal => Ok(Box::new(anvil_local_harness::LocalAdapter::new(
+                self.broker.clone(),
+                anvil_local_harness::LocalConfig::from_env(),
+            ))),
             anvil_protocol::TransportKind::NdjsonStdio => {
                 Ok(Box::new(NdjsonAdapter::new(manifest.clone())))
             }

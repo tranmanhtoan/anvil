@@ -8,9 +8,9 @@
 ## Current Snapshot
 - **Last Updated:** 2026-12-11
 - **Repository:** `https://github.com/tranmanhtoan/anvil` (Private, branch `main`)
-- **Phase 1 MVP Progress:** **~65%** (M1, M2.1–M2.4, M3.1 done)
+- **Phase 1 MVP Progress:** **~75%** (M1, M2.1–M2.4, M3.1, M3.2 done; M4 UI left)
 - **Overall 100x Roadmap Progress:** **~8–10%**
-- **Verified Test Baseline:** `cargo test --workspace` → **87/87 passed, 0 failed, 0 warnings, `cargo clippy --workspace --all-targets` clean** (macOS, Rust 1.100.1)
+- **Verified Test Baseline:** `cargo test --workspace` → **115/115 passed, 0 failed, 0 warnings, `cargo clippy --workspace --all-targets` clean** (macOS, Rust 1.100.1)
 
 ---
 
@@ -19,15 +19,26 @@
 | :--- | :--- | :---: | :--- |
 | **M1:** Daemon Spine, SQLite Store, Worktree Shadow-Git, Adapters & Mock | **DONE** | 100% | `core-protocol`, `core-store`, `core-worktree`, `core-adapters`, `daemon`, `cli`, `adapters/*.adapter.toml` |
 | **M2:** Host Broker, OS Sandbox, Kiro Spec DAG & 4 Live CLI Adapters | **IN PROGRESS** | 90% (M2.1–M2.4 done; Rovo runner left) | `core-broker` ✅, `core-sandbox` ✅, `core-spec` ✅, ACP/RPC/NDJSON runners ✅ |
-| **M3:** Built-In Rust Local Harness (Layer A) & Tree-sitter Context | **IN PROGRESS** | 40% (M3.1 done; M3.2 left) | `core-context` ✅, `local-harness` |
+| **M3:** Built-In Rust Local Harness (Layer A) & Tree-sitter Context | **DONE (code)** | 100% (live-model validation pending) | `core-context` ✅, `local-harness` ✅ |
 | **M4:** Spec & Mission Control UI (React 19 Web + Tauri v2 Desktop) | **NOT STARTED** | 0% | `apps/desktop` |
 
 ---
 
 ## Exact Next Task to Pick Up
-1. **M3.2 `local-harness`** (Hashline edit, byte-0 prefix stabilizer, wire clients, nudge loop); or
+1. **Validate `local` on a real model** (see M3.2 notes: the one live run did not finish), then **M4 Mission Control UI** (`apps/desktop`); or
 2. **M2.3b remainder:** Rovo `http_sse` runner once its API is documented (waiting on the user / Atlassian docs).
 3. Known M2.4 gap to close first if specs matter: upstream task changes are not merged into a dependent task's worktree (see notes).
+
+M3.2 `local-harness` notes (crate `anvil-local-harness`, engine `local`, wired in `anvild` for `transport = "builtin_local"`):
+- Config comes from env: `ANVIL_LOCAL_BASE_URL` (default `http://127.0.0.1:11434/v1`), `ANVIL_LOCAL_MODEL` (default: first model the server lists), `ANVIL_LOCAL_WIRE` (`openai` | `anthropic`), `ANVIL_LOCAL_API_KEY`, `ANVIL_LOCAL_NUM_CTX`. OpenAI wire base ends in `/v1`; Anthropic wire uses the server root (`/v1/messages`).
+- `wire.rs`: streaming SSE clients for OpenAI `/chat/completions` and Anthropic `/v1/messages`; chunk-safe `SseDecoder`; `Accumulator` joins text, reasoning (`reasoning_content`/`thinking`, folded into history as `<think>…</think>`) and fragmented tool-call arguments. Requests are deterministic JSON (tools sorted by name, history append-only), Ollama endpoints (`:11434`) get `options.num_ctx` = 65536 unless overridden.
+- `hashline.rs`: `N#HH| code` (2 base32 chars of xxh3). `apply_edits` is all-or-nothing; stale/out-of-range anchors return the ±5-line fresh window; overlapping or backwards edits and malformed anchors are rejected; CRLF and missing trailing newline are preserved; pasted `N#HH| ` prefixes are tolerated.
+- `prompt.rs`: system prompt (static) + repo map from `anvil-context` keyed by `(worktree, HEAD sha)` (cached, so it stays constant while edits are uncommitted) + sorted tools form the prefix; `git status --short` and the task go in the tail user message.
+- `agent.rs`: loop of model call → repair → broker-authorized tool calls. Repairs malformed JSON (fences, trailing commas, text around the object, double encoding), lifts `<tool_call>` text blocks into structured calls, nudges up to 2× on tool-less answers, then accepts the answer as final (`stalled: true` on the last event). 30 model calls per turn max. Denied tools come back as `Denied: …` tool results, not errors. `<think>` stays in the history and is reported in `TextDelta.thinking`.
+- Tools: `read_file`, `hashline_edit`, `write_file` (added; hashline cannot create files), `search_files` (regex over `.gitignore`-aware walk), `run_command` (sandboxed `sh -c`/`cmd /C`, network only at `high`, output through `trim_output`), `finish_task`. Commands are classified for the autonomy matrix (`ShellSafe` for plain reads and `git status|diff|log…`, `GitPush`, `Network`, else `ShellBuild`; any shell operator means `ShellBuild`).
+- Tests (mock SSE server on both wires, 13-byte network chunks): read→edit→finish on OpenAI and Anthropic, request prefix (system, tools, history) identical across 5 turns, stale anchor, nudge then success, stall accepted after 2 nudges, `<think>` kept, JSON repair, unknown tool and path escape, read_only denial, low-tier approval suspend/resume, server error. `tests/live.rs` is an `#[ignore]` smoke test (`ANVIL_LIVE_LOCAL=1 cargo test -p anvil-local-harness --test live -- --ignored --nocapture`).
+- **Not validated on a real model.** The one live run (Ollama, `qwen3.6` 36B MoE, 23 GB, only ~9 GB fit in GPU memory on this Mac) produced no result in 15 minutes and was stopped; the model was unloaded afterwards. Observed: `/api/ps` showed `context_length: 4096`, so Ollama's OpenAI-compatible endpoint appears to ignore `options.num_ctx`. The prompt (system + tools + repo map) can exceed 4096 tokens and be truncated. Workaround to try: start Ollama with `OLLAMA_CONTEXT_LENGTH=65536`; a proper fix may need Ollama's native `/api/chat` wire. Try a smaller model first.
+- Not done: no session memory across turns (history is rebuilt per `run_turn`), no context compaction, no `PostToolUse` hooks, cost is always 0 (no BYOK pricing), no keyring-backed API keys (env only), no GBNF/guided JSON, no cascade/escalation after a stall (Phase 2).
 
 M3.1 `core-context` notes:
 - `anvil-context`: `build_repo_map(root, &RepoMapOptions)` → `RepoMap { text, tokens, files_total, files_shown }`. Walks with the `ignore` crate (honours `.gitignore` even outside a git repo, skips dotfiles), parses Rust, TS/TSX, JS/JSX, Python and Go with Tree-sitter, collects definitions (containers such as impl/trait/class/mod are descended one nesting level at a time; function-local items are skipped) and identifier references (3+ chars), links file A → file B when A references a name B defines, then ranks files with PageRank (damping 0.85, 50 fixed iterations, sorted inputs, so output is byte-identical between runs).
@@ -83,6 +94,7 @@ M2.1 notes for the next agent:
 
 ---
 ## Verified Milestone Log
+- **M3.2 `local-harness` (2026-12-11):** new crate `anvil-local-harness` (Hashline, KV-stable prompt, OpenAI + Anthropic streaming wires, repair, nudge loop, broker/sandbox-gated tools) wired into `anvild`; +28 tests (115 total, 1 ignored live test). Verified against a scripted SSE server only; a live Ollama run did not complete (see notes).
 - **M3.1 `core-context` (2026-12-11):** new crate `anvil-context` (Tree-sitter extraction for 5 languages, file-level personalized PageRank, token-budgeted repo map, output trimmer); +18 tests (87 total). Anvil's own workspace map is byte-identical across runs and within the 1000-token budget.
 - **M2.4 `core-spec` (2026-12-11):** new crate `anvil-spec`, `/v1/specs` scan/list/run-wave, `anvil spec list|run`, 3-task diamond E2E on `MockReplayAdapter` (wave order, separate sessions, persisted rows); +12 tests (69 total). First run on the macOS box: installed Rust via rustup; baseline was 57/57.
 - **M2.3b UX Level 1 (2026-12-11):** `anvil ask/apply/rewind/tier`, `/v1/ask`, `/v1/current`, `/v1/sessions/{id}/apply`, `/v1/settings`, daemon auto-start, app-data default dir, embedded manifests, store migrations; +8 tests (57 total).

@@ -1,0 +1,29 @@
+[package]
+name = "anvil-local-harness"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+anvil-adapters = { path = "../core-adapters" }
+anvil-broker = { path = "../core-broker" }
+anvil-context = { path = "../core-context" }
+anvil-protocol = { path = "../core-protocol" }
+anvil-sandbox = { path = "../core-sandbox" }
+async-trait.workspace = true
+futures-util.workspace = true
+ignore = "0.4"
+regex = "1"
+reqwest.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+thiserror.workspace = true
+tokio.workspace = true
+xxhash-rust = { version = "0.8", features = ["xxh3"] }
+
+[dev-dependencies]
+anvil-store = { path = "../core-store" }
+axum.workspace = true
+tempfile.workspace = true

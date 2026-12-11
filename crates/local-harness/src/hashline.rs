@@ -1,0 +1,251 @@
+//! Hashline: every line shown to the model carries `<line>#<2 chars>| `, a short content hash.
+//! Edits name their target by anchor (`12#QZ`). If the line changed since the model read it,
+//! the hash no longer matches and the edit is refused, with a fresh window of lines.
+
+use std::fmt::Write as _;
+
+use serde::Deserialize;
+use xxhash_rust::xxh3::xxh3_64;
+
+const ALPHABET: &[u8; 32] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZ234567";
+const WINDOW: usize = 5;
+
+/// Two base32 characters of the line's xxh3 hash (trailing `\r` ignored).
+pub fn line_hash(line: &str) -> String {
+    let h = xxh3_64(line.trim_end_matches('\r').as_bytes());
+    let a = ALPHABET[(h & 31) as usize] as char;
+    let b = ALPHABET[((h >> 5) & 31) as usize] as char;
+    format!("{a}{b}")
+}
+
+struct Doc<'a> {
+    lines: Vec<&'a str>,
+    crlf: bool,
+    trailing_newline: bool,
+}
+
+impl<'a> Doc<'a> {
+    fn parse(content: &'a str) -> Self {
+        let trailing_newline = content.ends_with('\n');
+        let body = content.strip_suffix('\n').unwrap_or(content);
+        let lines: Vec<&str> =
+            if content.is_empty() { Vec::new() } else { body.split('\n').map(|l| l.strip_suffix('\r').unwrap_or(l)).collect() };
+        Self { lines, crlf: content.contains("\r\n"), trailing_newline }
+    }
+
+    fn render(&self, lines: &[String]) -> String {
+        let eol = if self.crlf { "\r\n" } else { "\n" };
+        let mut out = lines.join(eol);
+        if self.trailing_newline && !lines.is_empty() {
+            out.push_str(eol);
+        }
+        out
+    }
+}
+
+/// Lines `start..=end` (1-based, clamped) as `N#HH| text`, one per line.
+pub fn annotate(content: &str, start: usize, end: Option<usize>) -> String {
+    let doc = Doc::parse(content);
+    let start = start.max(1);
+    let end = end.unwrap_or(usize::MAX).min(doc.lines.len());
+    let mut out = String::new();
+    for n in start..=end {
+        let line = doc.lines[n - 1];
+        let _ = writeln!(out, "{n}#{}| {line}", line_hash(line));
+    }
+    out
+}
+
+#[derive(Debug, Clone, Deserialize)]
+pub struct Edit {
+    pub start_anchor: String,
+    pub end_anchor: String,
+    pub new_content: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
+pub enum EditError {
+    #[error("bad anchor '{0}': expected `<line>#<2 letters>` as shown by read_file, e.g. `12#QZ`")]
+    Malformed(String),
+    #[error("edit range {0}..{1} is backwards")]
+    Backwards(usize, usize),
+    #[error("edits overlap at line {0}; merge them into one edit")]
+    Overlap(usize),
+    #[error("stale anchor {anchor}: line {line} {what}. Nothing was changed. Current lines around it:\n{window}")]
+    Stale { anchor: String, line: usize, what: String, window: String },
+}
+
+fn parse_anchor(raw: &str) -> Result<(usize, String), EditError> {
+    let bad = || EditError::Malformed(raw.to_string());
+    // Models often paste the whole `12#QZ| text` prefix; keep only the anchor.
+    let token = raw.trim().split(['|', ' ']).next().unwrap_or("");
+    let (n, h) = token.split_once('#').ok_or_else(bad)?;
+    let line: usize = n.parse().map_err(|_| bad())?;
+    let valid = h.len() == 2 && h.bytes().all(|b| ALPHABET.contains(&b.to_ascii_uppercase()));
+    if line == 0 || !valid {
+        return Err(bad());
+    }
+    Ok((line, h.to_ascii_uppercase()))
+}
+
+/// Drops `N#HH| ` prefixes the model copied into its replacement text.
+fn strip_prefixes(new_content: &str) -> String {
+    let prefixed = |l: &str| {
+        l.split_once("| ").is_some_and(|(a, _)| parse_anchor(a).is_ok() && a.contains('#'))
+    };
+    let non_empty: Vec<&str> = new_content.lines().filter(|l| !l.is_empty()).collect();
+    if !non_empty.is_empty() && non_empty.iter().all(|l| prefixed(l)) {
+        let kept: Vec<&str> =
+            new_content.lines().map(|l| l.split_once("| ").map_or(l, |(_, rest)| rest)).collect();
+        let mut s = kept.join("\n");
+        if new_content.ends_with('\n') {
+            s.push('\n');
+        }
+        return s;
+    }
+    new_content.to_string()
+}
+
+fn window_around(doc: &Doc<'_>, line: usize) -> String {
+    if doc.lines.is_empty() {
+        return "(file is empty)".into();
+    }
+    let center = line.clamp(1, doc.lines.len());
+    let from = center.saturating_sub(WINDOW).max(1);
+    let to = (center + WINDOW).min(doc.lines.len());
+    let mut out = String::new();
+    for n in from..=to {
+        let l = doc.lines[n - 1];
+        let _ = writeln!(out, "{n}#{}| {l}", line_hash(l));
+    }
+    out.trim_end().to_string()
+}
+
+fn check(doc: &Doc<'_>, raw: &str) -> Result<usize, EditError> {
+    let (line, hash) = parse_anchor(raw)?;
+    let stale = |what: String| EditError::Stale {
+        anchor: raw.trim().to_string(),
+        line,
+        what,
+        window: window_around(doc, line),
+    };
+    match doc.lines.get(line - 1) {
+        None => Err(stale(format!("is past the end of the file ({} lines)", doc.lines.len()))),
+        Some(l) if line_hash(l) != hash => Err(stale(format!("changed (its hash is now {})", line_hash(l)))),
+        Some(_) => Ok(line),
+    }
+}
+
+/// Applies every edit or none. Edits replace the lines `start..=end` with `new_content`
+/// (empty text deletes them). To insert, repeat the neighbouring line in `new_content`.
+pub fn apply_edits(content: &str, edits: &[Edit]) -> Result<String, EditError> {
+    let doc = Doc::parse(content);
+    let mut ranges = Vec::with_capacity(edits.len());
+    for (i, e) in edits.iter().enumerate() {
+        let (s, t) = (check(&doc, &e.start_anchor)?, check(&doc, &e.end_anchor)?);
+        if s > t {
+            return Err(EditError::Backwards(s, t));
+        }
+        ranges.push((s, t, i));
+    }
+    ranges.sort_unstable();
+    for pair in ranges.windows(2) {
+        if pair[0].1 >= pair[1].0 {
+            return Err(EditError::Overlap(pair[1].0));
+        }
+    }
+    let mut lines: Vec<String> = doc.lines.iter().map(|l| (*l).to_string()).collect();
+    for &(s, t, i) in ranges.iter().rev() {
+        let text = strip_prefixes(&edits[i].new_content);
+        let replacement: Vec<String> = if text.is_empty() {
+            Vec::new()
+        } else {
+            text.strip_suffix('\n')
+                .unwrap_or(&text)
+                .split('\n')
+                .map(|l| l.strip_suffix('\r').unwrap_or(l).to_string())
+                .collect()
+        };
+        lines.splice(s - 1..t, replacement);
+    }
+    Ok(doc.render(&lines))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn edit(start: &str, end: &str, new: &str) -> Edit {
+        Edit { start_anchor: start.into(), end_anchor: end.into(), new_content: new.into() }
+    }
+
+    fn anchor(content: &str, line: usize) -> String {
+        let l = Doc::parse(content).lines[line - 1];
+        format!("{line}#{}", line_hash(l))
+    }
+
+    #[test]
+    fn annotate_prefixes_each_line_with_number_and_hash() {
+        let out = annotate("alpha\nbeta\n", 1, None);
+        let lines: Vec<_> = out.lines().collect();
+        assert_eq!(lines[0], format!("1#{}| alpha", line_hash("alpha")));
+        assert_eq!(lines[1], format!("2#{}| beta", line_hash("beta")));
+        assert_eq!(annotate("a\nb\nc\n", 2, Some(2)).lines().count(), 1);
+        assert_eq!(line_hash("x"), line_hash("x\r"));
+        assert_eq!(line_hash("x").len(), 2);
+    }
+
+    #[test]
+    fn replaces_deletes_and_inserts_bottom_up() {
+        let src = "a\nb\nc\nd\n";
+        let out = apply_edits(
+            src,
+            &[edit(&anchor(src, 2), &anchor(src, 3), "B\nB2\nB3"), edit(&anchor(src, 1), &anchor(src, 1), "a\nnew")],
+        )
+        .unwrap();
+        assert_eq!(out, "a\nnew\nB\nB2\nB3\nd\n");
+        let out = apply_edits(src, &[edit(&anchor(src, 4), &anchor(src, 4), "")]).unwrap();
+        assert_eq!(out, "a\nb\nc\n");
+    }
+
+    #[test]
+    fn stale_anchor_is_rejected_with_a_fresh_window_and_changes_nothing() {
+        let before = (1..=20).map(|i| format!("line {i}\n")).collect::<String>();
+        let a = anchor(&before, 10);
+        let after = before.replace("line 10\n", "line TEN\n");
+        let err = apply_edits(&after, &[edit(&a, &a, "x")]).unwrap_err();
+        let EditError::Stale { line, window, .. } = &err else { panic!("{err:?}") };
+        assert_eq!(*line, 10);
+        assert!(window.starts_with("5#") && window.ends_with("| line 15"), "{window}");
+        assert!(window.contains("| line TEN"));
+        assert_eq!(window.lines().count(), 11);
+        // A second valid edit in the same call must not be applied either.
+        let ok = anchor(&after, 1);
+        assert!(apply_edits(&after, &[edit(&ok, &ok, "y"), edit(&a, &a, "x")]).is_err());
+    }
+
+    #[test]
+    fn rejects_overlap_backwards_and_malformed() {
+        let src = "a\nb\nc\n";
+        let (a1, a2, a3) = (anchor(src, 1), anchor(src, 2), anchor(src, 3));
+        assert!(matches!(apply_edits(src, &[edit(&a1, &a2, "x"), edit(&a2, &a3, "y")]), Err(EditError::Overlap(2))));
+        assert!(matches!(apply_edits(src, &[edit(&a3, &a1, "x")]), Err(EditError::Backwards(3, 1))));
+        assert!(matches!(apply_edits(src, &[edit("nope", &a1, "x")]), Err(EditError::Malformed(_))));
+        assert!(matches!(apply_edits(src, &[edit("99#AA", "99#AA", "x")]), Err(EditError::Stale { .. })));
+    }
+
+    #[test]
+    fn preserves_crlf_and_missing_trailing_newline() {
+        let src = "a\r\nb\r\nc";
+        let out = apply_edits(src, &[edit(&anchor(src, 2), &anchor(src, 2), "B1\nB2")]).unwrap();
+        assert_eq!(out, "a\r\nB1\r\nB2\r\nc");
+    }
+
+    #[test]
+    fn tolerates_pasted_prefixes_in_anchors_and_new_content() {
+        let src = "fn a() {}\nfn b() {}\n";
+        let full = format!("{}| fn a() {{}}", anchor(src, 1));
+        let new = format!("1#{}| fn a2() {{}}", line_hash("fn a2() {}"));
+        assert_eq!(apply_edits(src, &[edit(&full, &anchor(src, 1), &new)]).unwrap(), "fn a2() {}\nfn b() {}\n");
+    }
+}

@@ -13,6 +13,7 @@ path = "src/main.rs"
 [dependencies]
 anvil-adapters = { path = "../core-adapters" }
 anvil-broker = { path = "../core-broker" }
+anvil-local-harness = { path = "../local-harness" }
 anvil-protocol = { path = "../core-protocol" }
 anvil-spec = { path = "../core-spec" }
 anvil-store = { path = "../core-store" }

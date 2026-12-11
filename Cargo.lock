@@ -138,6 +138,7 @@ version = "0.1.0"
 dependencies = [
  "anvil-adapters",
  "anvil-broker",
+ "anvil-local-harness",
  "anvil-protocol",
  "anvil-spec",
  "anvil-store",
@@ -157,6 +158,30 @@ dependencies = [
  "tracing",
  "tracing-subscriber",
  "uuid",
+]
+
+[[package]]
+name = "anvil-local-harness"
+version = "0.1.0"
+dependencies = [
+ "anvil-adapters",
+ "anvil-broker",
+ "anvil-context",
+ "anvil-protocol",
+ "anvil-sandbox",
+ "anvil-store",
+ "async-trait",
+ "axum",
+ "futures-util",
+ "ignore",
+ "regex",
+ "reqwest",
+ "serde",
+ "serde_json",
+ "tempfile",
+ "thiserror",
+ "tokio",
+ "xxhash-rust",
 ]
 
 [[package]]
@@ -2543,6 +2568,12 @@ name = "writeable"
 version = "0.6.4"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "3ad82d2a33cdc9674dc7465672f271e096168fcdbe0f799d9e6db8c5892679dc"
+
+[[package]]
+name = "xxhash-rust"
+version = "0.8.21"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "40de123dbb523ebcc00d61ec01840ad192578afc378d859f3429caa38308fad5"
 
 [[package]]
 name = "yoke"

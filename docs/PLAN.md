@@ -63,7 +63,7 @@
 
 ---
 
-### Milestone 3: Built-In Rust Local Harness — Layer A (`crates/local-harness` + `crates/core-context`) — **[M3.1 done; M3.2 next]**
+### Milestone 3: Built-In Rust Local Harness — Layer A (`crates/local-harness` + `crates/core-context`) — **[M3.1, M3.2 done]**
 
 #### M3.1 — `crates/core-context`: Tree-sitter AST PageRank Repo Map & Output Trimmer — **[DONE]**
 - [x] Add `crates/core-context` with `tree-sitter` grammars (Rust, TypeScript/JS, Python, Go).
@@ -71,24 +71,24 @@
 - [x] Implement RTK-style **Tool-Output Trimmer** (deduplicates repeated compiler/test stack frames and caps huge grep/diff outputs before appending to history).
 - [x] **DoD Tests:** Run repo-map generator on Anvil's own workspace (`D:\VIBERCODE\anvil`) and verify deterministic byte-identical output across repeated runs within the token budget.
 
-#### M3.2 — `crates/local-harness`: Hashline Edit, Byte-0 KV Stabilizer & Wire Clients
-- [ ] Add `crates/local-harness` implementing `EngineAdapter` for `transport = "builtin_local"`.
-- [ ] Implement **Hashline Engine (`src/hashline.rs`)**:
+#### M3.2 — `crates/local-harness`: Hashline Edit, Byte-0 KV Stabilizer & Wire Clients — **[DONE; not yet validated on a real model, see PROGRESS]**
+- [x] Add `crates/local-harness` implementing `EngineAdapter` for `transport = "builtin_local"`.
+- [x] Implement **Hashline Engine (`src/hashline.rs`)**:
   - `read_file` returns `<line_num>#<2-char-base32-xxhash3>| <code>`.
   - `hashline_edit` accepts `{ path, edits: [{ start_anchor, end_anchor, new_content }] }`; rejects stale anchors without corrupting disk and returns a fresh ±5-line window.
-- [ ] Implement **Byte-0 KV-Prefix Stabilizer (`src/prompt.rs`)**:
+- [x] Implement **Byte-0 KV-Prefix Stabilizer (`src/prompt.rs`)**:
   - Guarantees identical byte-0 prefix (`[Static System Prompt] + [Alphabetically Sorted Tool JSON] + [Commit-Keyed AST Repo Map]`) across every turn in a Task Wave.
   - Injects volatile state (`git status`, `fileMatch` steering, errors) strictly into the tail user/tool message.
   - Auto-sets `options.num_ctx = 65536` for Ollama endpoints unless overridden.
-- [ ] Implement **Dual Wire Streaming Client (`src/wire.rs`)**:
+- [x] Implement **Dual Wire Streaming Client (`src/wire.rs`)**:
   - OpenAI `/v1/chat/completions` (Ollama, LM Studio, vLLM, SGLang, OpenRouter, custom endpoints).
   - Anthropic `/v1/messages` (Ollama v0.14+, LM Studio v0.4.1+, oMLX, BYOK Anthropic API).
-- [ ] Implement **Prose-Stall Auto-Nudge & Tool-Call Repair (`src/loop_runner.rs`)**:
+- [x] Implement **Prose-Stall Auto-Nudge & Tool-Call Repair (`src/loop_runner.rs`)**:
   - Preserves `<think>...</think>` reasoning blocks across tool turns (Qwen3-Coder, DeepSeek, GLM, Kimi).
   - Strips markdown fences / repairs trailing commas in malformed tool JSON.
   - Auto-nudges up to 2× when the model outputs prose intent without calling any tool or `finish_task`.
   - Routes all tool executions (`read_file`, `hashline_edit`, `run_command`, `search_files`) through `core-broker` (Hooks + Sandbox + Autonomy)!
-- [ ] **DoD Tests:** Local mock HTTP server test suite proving: (1) byte-0 prefix is 100% byte-identical across turns 1..5, (2) stale Hashline edit is cleanly rejected, (3) prose stall triggers auto-nudge and succeeds on retry, (4) multi-turn read → hashline_edit → finish modifies file cleanly in worktree.
+- [x] **DoD Tests:** Local mock HTTP server test suite proving: (1) byte-0 prefix is 100% byte-identical across turns 1..5, (2) stale Hashline edit is cleanly rejected, (3) prose stall triggers auto-nudge and succeeds on retry, (4) multi-turn read → hashline_edit → finish modifies file cleanly in worktree.
 
 ---
 
