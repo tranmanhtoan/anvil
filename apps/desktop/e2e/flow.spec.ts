@@ -1,0 +1,77 @@
+import { join } from 'node:path'
+import { expect, test } from '@playwright/test'
+
+const repo = join(import.meta.dirname, '..', '.e2e', 'repo')
+
+test.describe.configure({ mode: 'serial' })
+
+test.beforeAll(async ({ request }) => {
+  // Goes through the Vite proxy, which adds the daemon token.
+  const res = await request.post('/v1/projects', { data: { name: 'demo', root_path: repo } })
+  expect(res.ok()).toBeTruthy()
+})
+
+test('runs a spec diamond wave by wave from the Specs view', async ({ page }) => {
+  await page.goto('/')
+  await expect(page.getByTitle('stream open')).toBeVisible()
+  await page.getByRole('button', { name: 'Specs' }).click()
+
+  await expect(page.getByText('Wave 1')).toBeVisible()
+  await expect(page.getByText('Wave 2')).toBeVisible()
+  await expect(page.getByText('0/3 done')).toBeVisible()
+  await expect(page.getByText('after 1, 2')).toBeVisible()
+
+  await page.getByRole('button', { name: 'Run next wave' }).click()
+  await expect(page.getByText('2/3 done')).toBeVisible()
+  await expect(page.getByText('Ran 2 task(s)')).toBeVisible()
+
+  await page.getByRole('button', { name: 'Run next wave' }).click()
+  await expect(page.getByText('3/3 done')).toBeVisible()
+})
+
+test('sends a turn, shows the checkpoint, and rewinds to it', async ({ page }) => {
+  await page.goto('/')
+  await expect(page.getByTitle('stream open')).toBeVisible()
+  await page.getByRole('button', { name: 'New session' }).click()
+  await page.getByRole('button', { name: 'Create' }).click()
+
+  await page.getByPlaceholder(/What should the agent do/).fill('write:hello.txt:hi')
+  await page.getByRole('button', { name: 'Send' }).click()
+  await expect(page.getByText(/turn complete · 1 file\(s\): hello.txt/)).toBeVisible()
+
+  const checkpoint = page.getByTitle('Restore the sandbox to this checkpoint').first()
+  await expect(checkpoint).toBeVisible()
+  page.once('dialog', (d) => void d.accept())
+  await checkpoint.click()
+  await expect(page.getByText('rewind', { exact: true })).toBeVisible()
+})
+
+test('approves a gated tool call from the Inbox with the keyboard', async ({ page }) => {
+  await page.goto('/')
+  await expect(page.getByTitle('stream open')).toBeVisible()
+  await page.getByRole('button', { name: 'New session' }).click()
+  const form = page.locator('aside select')
+  await form.nth(1).selectOption('local')
+  await form.nth(2).selectOption('low')
+  await page.getByRole('button', { name: 'Create' }).click()
+
+  await page.getByPlaceholder(/What should the agent do/).fill('create e2e.txt')
+  await page.getByRole('button', { name: 'Send' }).click()
+
+  // The write needs approval at the low tier: the Inbox badge shows it.
+  const inbox = page.getByRole('button', { name: /^Inbox/ })
+  await expect(inbox).toContainText('1')
+
+  // Jump with the palette, then approve with `a`.
+  await page.keyboard.press('Control+k')
+  await page.getByPlaceholder('Go to…').fill('inbox')
+  await page.keyboard.press('Enter')
+  await expect(page.getByText('write_file', { exact: true })).toBeVisible()
+  await expect(page.getByText('e2e.txt').first()).toBeVisible()
+  await page.keyboard.press('a')
+  await expect(page.getByText('Nothing is waiting')).toBeVisible()
+
+  // The turn resumes and the agent finishes.
+  await page.getByRole('button', { name: /local/ }).first().click()
+  await expect(page.getByText('wrote e2e.txt', { exact: true })).toBeVisible()
+})

@@ -20,5 +20,5 @@
 - [x] `3.4` Implement `crates/local-harness` (Hashline edit, Byte-0 KV-Prefix Stabilizer, Ollama/LM Studio/vLLM/oMLX dual wire client, Prose-Stall Auto-Nudge)
 
 ## Wave 4 — Spec & Mission Control UI (Milestone 4) [depends_on: 3.1, 3.2, 3.4]
-- [ ] `4.1` Build React 19 + Tailwind 4 + Zustand Web UI (`apps/desktop`) connected to `anvild` AG-UI SSE (Inbox, Spec DAG, Thread, Inline Diff Viewer, Time-Machine Slider, Escape-Hatch PTY)
+- [ ] `4.1` (in progress: Inbox, Spec DAG, Thread, palette, Playwright done; Diff Viewer, Time-Machine slider, PTY left) Build React 19 + Tailwind 4 + Zustand Web UI (`apps/desktop`) connected to `anvild` AG-UI SSE (Inbox, Spec DAG, Thread, Inline Diff Viewer, Time-Machine Slider, Escape-Hatch PTY)
 - [ ] `4.2` Wrap Web UI in Tauri v2 (`src-tauri/`) with auto-daemon lifecycle, OS notifications, and Playwright E2E suite against `mock` engine

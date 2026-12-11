@@ -48,7 +48,9 @@ pub struct AppState {
 
 impl AppState {
     pub fn new(data_dir: impl AsRef<Path>, adapters_dir: impl AsRef<Path>) -> anyhow::Result<Self> {
-        let data_dir = data_dir.as_ref();
+        // Absolute: worktree/shadow-git paths are handed to `git` running in other directories.
+        let data_dir = std::path::absolute(data_dir.as_ref())?;
+        let data_dir = data_dir.as_path();
         std::fs::create_dir_all(data_dir)?;
         let token: Arc<str> = auth::load_or_create_token(data_dir)?.into();
         let store = Store::open(data_dir.join("anvil.db"))?;
@@ -390,6 +392,7 @@ async fn create_session(
         json!({ "phase": "worktree_initialized", "branch": lease.branch }),
         Some(&lease.initial_sha),
     )?;
+    state.emit(AgUiFrame::SessionCreated { session: session.clone() });
     state.emit(AgUiFrame::SessionEvent { event: init_ev });
     Ok((StatusCode::CREATED, Json(session)))
 }

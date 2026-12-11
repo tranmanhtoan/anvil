@@ -92,17 +92,17 @@
 
 ---
 
-### Milestone 4: Mission Control UI — Web + Tauri v2 Desktop (`apps/desktop`) — **[0%]**
-- [ ] Scaffold `apps/desktop` with `pnpm` + React 19 + TypeScript + Vite + Tailwind CSS 4 + Zustand + `@xterm/xterm` (runs immediately as a browser Web App against `anvild` on `http://127.0.0.1:7700` AND wraps cleanly in Tauri v2!).
-- [ ] Build AG-UI SSE client store (`useAnvilStore`) consuming `/v1/stream` (`STATE_SNAPSHOT`, live `SESSION_EVENT`, `APPROVAL_REQUESTED`).
-- [ ] Implement the 5 **Spec & Mission Control Hybrid** views:
+### Milestone 4: Mission Control UI — Web + Tauri v2 Desktop (`apps/desktop`) — **[IN PROGRESS ~50%]**
+- [x] Scaffold `apps/desktop` with `pnpm` + React 19 + TypeScript + Vite + Tailwind CSS 4 + Zustand + `@xterm/xterm` (runs immediately as a browser Web App against `anvild` on `http://127.0.0.1:7700` AND wraps cleanly in Tauri v2!).
+- [x] Build AG-UI SSE client store (`useAnvilStore`) consuming `/v1/stream` (`STATE_SNAPSHOT`, live `SESSION_EVENT`, `APPROVAL_REQUESTED`).
+- [ ] Implement the 5 *(done: 1 Attention Inbox, 2 Spec Wave board, 3 Session thread, Cmd/Ctrl+K palette; checkpoint chips with rewind from view 5. Left: 4 Diff viewer, view 5 slider/PTY/cost meter, engine switcher and /handoff //fork in the thread)* **Spec & Mission Control Hybrid** views:
   1. **Attention Inbox** (priority-sorted approvals, stall alerts, budget warnings, keyboard shortcuts `Cmd/Ctrl+K`, `A` approve, `D` deny).
   2. **Spec Wave DAG View** (visualizing `.kiro/specs/` tasks, engine picker per wave, 1-click wave launch).
   3. **Focused Session Thread** (streaming tool calls, thinking blocks, `/handoff`, `/fork`, engine switcher).
   4. **Unified Diff Viewer with Inline Comment Routing** (click any diff line → attaches `{ file, line_range, shadow_sha, comment }` straight into the active session).
   5. **Bottom Dock** (Shadow-Git Time-Machine slider with 1-click rewind/fork + Escape-Hatch PTY terminal + Cost/KV-Cache meter).
 - [ ] Wrap with Tauri v2 (`src-tauri/`) auto-spawning/attaching to `anvild` + OS native notifications.
-- [ ] **DoD Tests:** Playwright E2E test driving the UI against `anvild` + `mock` engine across full Spec → Session → Approval → Diff Comment → Time-Machine Rewind flow.
+- [ ] **DoD Tests:** *(Playwright suite exists: spec waves, turn + checkpoint rewind, approval via palette and `a`; missing the diff-comment step)*  Playwright E2E test driving the UI against `anvild` + `mock` engine across full Spec → Session → Approval → Diff Comment → Time-Machine Rewind flow.
 
 ---
 

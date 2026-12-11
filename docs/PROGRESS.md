@@ -8,7 +8,7 @@
 ## Current Snapshot
 - **Last Updated:** 2026-12-11
 - **Repository:** `https://github.com/tranmanhtoan/anvil` (Private, branch `main`)
-- **Phase 1 MVP Progress:** **~75%** (M1, M2.1–M2.4, M3.1, M3.2 done; M4 UI left)
+- **Phase 1 MVP Progress:** **~85%** (M1–M3 done; M4 UI half done)
 - **Overall 100x Roadmap Progress:** **~8–10%**
 - **Verified Test Baseline:** `cargo test --workspace` → **115/115 passed, 0 failed, 0 warnings, `cargo clippy --workspace --all-targets` clean** (macOS, Rust 1.100.1)
 
@@ -20,14 +20,22 @@
 | **M1:** Daemon Spine, SQLite Store, Worktree Shadow-Git, Adapters & Mock | **DONE** | 100% | `core-protocol`, `core-store`, `core-worktree`, `core-adapters`, `daemon`, `cli`, `adapters/*.adapter.toml` |
 | **M2:** Host Broker, OS Sandbox, Kiro Spec DAG & 4 Live CLI Adapters | **IN PROGRESS** | 90% (M2.1–M2.4 done; Rovo runner left) | `core-broker` ✅, `core-sandbox` ✅, `core-spec` ✅, ACP/RPC/NDJSON runners ✅ |
 | **M3:** Built-In Rust Local Harness (Layer A) & Tree-sitter Context | **DONE (code)** | 100% (live-model validation pending) | `core-context` ✅, `local-harness` ✅ |
-| **M4:** Spec & Mission Control UI (React 19 Web + Tauri v2 Desktop) | **NOT STARTED** | 0% | `apps/desktop` |
+| **M4:** Spec & Mission Control UI (React 19 Web + Tauri v2 Desktop) | **IN PROGRESS** | ~50% (web UI + E2E; diff viewer, dock, Tauri left) | `apps/desktop` |
 
 ---
 
 ## Exact Next Task to Pick Up
-1. **Validate `local` on a real model** (see M3.2 notes: the one live run did not finish), then **M4 Mission Control UI** (`apps/desktop`); or
-2. **M2.3b remainder:** Rovo `http_sse` runner once its API is documented (waiting on the user / Atlassian docs).
+1. **M4 remainder:** Unified Diff Viewer with inline comments (needs a `GET /v1/sessions/{id}/diff` endpoint), bottom dock (checkpoint slider, PTY, cost/KV meter), engine switcher, `/fork`, then Tauri v2 wrapper.
+2. **Validate `local` on a real model** (see M3.2 notes: the one live run did not finish), then **M4 Mission Control UI** (`apps/desktop`); or
+3. **M2.3b remainder:** Rovo `http_sse` runner once its API is documented (waiting on the user / Atlassian docs).
 3. Known M2.4 gap to close first if specs matter: upstream task changes are not merged into a dependent task's worktree (see notes).
+
+M4 `apps/desktop` notes (React 19, Vite, Tailwind 4, Zustand, Vitest, Playwright; pnpm):
+- Run: start the daemon (`anvil health` auto-starts it), then `cd apps/desktop && pnpm install && pnpm dev` → http://localhost:5173. The Vite dev proxy forwards `/v1` to `ANVIL_DAEMON_URL` (default `http://127.0.0.1:7700`) and adds the bearer token from `<ANVIL_DATA_DIR | default data dir>/daemon.token`, so the browser needs no token and no CORS origin. Without the proxy, store a token in `localStorage['anvil.token']`.
+- `src/store.ts`: `applyFrame` is a pure reducer over AG-UI frames (unit-tested); `useStore` keeps projects, sessions, approvals, per-session events (deduped by `seq`) and reconnect handling (`EventSource` auto-reconnects; approvals and the open thread are refetched on reopen). Views: `Inbox` (oldest approval first; `j/k` move, `a` approve, `d` deny), `Specs` (wave columns, Run next wave / Run all waves, polls while a run is in flight and applies responses in request order), `Thread` (events, thinking collapsed, tool results collapsible, checkpoint chips that rewind after a confirm, Ctrl/Cmd+Enter to send), `Palette` (Ctrl/Cmd+K).
+- Daemon changes made for the UI: new AG-UI frame `SESSION_CREATED` (before this the UI only learned about new sessions on reload); `AppState::new` now makes `--data-dir` absolute (a relative one broke shadow-git with "must be run in a work tree"; found by the E2E run).
+- Tests: `pnpm test` (Vitest, 8), `pnpm e2e` (builds `anvild`, then Playwright on isolated ports: daemon 7790, scripted OpenAI-style model server 7791, Vite 5190, data in `apps/desktop/.e2e/`). The E2E runs the `local` engine through the real daemon against the scripted model: low tier write → Inbox badge → palette → `a` → turn finishes. CI has a `ui` job running typecheck, test, build and e2e on Linux.
+- Not done: diff viewer, dock slider/PTY/cost meter, engine switcher and `/handoff`/`/fork` in the thread, Tauri wrapper, a token prompt for non-proxy use, accessibility pass, visual design review. `cargo fmt --all -- --check` (part of CI `test`) already fails on ~390 hunks across the Rust code; nothing was reformatted.
 
 M3.2 `local-harness` notes (crate `anvil-local-harness`, engine `local`, wired in `anvild` for `transport = "builtin_local"`):
 - Config comes from env: `ANVIL_LOCAL_BASE_URL` (default `http://127.0.0.1:11434/v1`), `ANVIL_LOCAL_MODEL` (default: first model the server lists), `ANVIL_LOCAL_WIRE` (`openai` | `anthropic`), `ANVIL_LOCAL_API_KEY`, `ANVIL_LOCAL_NUM_CTX`. OpenAI wire base ends in `/v1`; Anthropic wire uses the server root (`/v1/messages`).
@@ -94,6 +102,7 @@ M2.1 notes for the next agent:
 
 ---
 ## Verified Milestone Log
+- **M4 web UI slice (2026-12-11):** `apps/desktop` (Inbox, Spec waves, Thread, palette), `SESSION_CREATED` frame, absolute `--data-dir`; 8 Vitest + 3 Playwright tests green (E2E exercises the `local` engine through `anvild` against a scripted model server).
 - **M3.2 `local-harness` (2026-12-11):** new crate `anvil-local-harness` (Hashline, KV-stable prompt, OpenAI + Anthropic streaming wires, repair, nudge loop, broker/sandbox-gated tools) wired into `anvild`; +28 tests (115 total, 1 ignored live test). Verified against a scripted SSE server only; a live Ollama run did not complete (see notes).
 - **M3.1 `core-context` (2026-12-11):** new crate `anvil-context` (Tree-sitter extraction for 5 languages, file-level personalized PageRank, token-budgeted repo map, output trimmer); +18 tests (87 total). Anvil's own workspace map is byte-identical across runs and within the 1000-token budget.
 - **M2.4 `core-spec` (2026-12-11):** new crate `anvil-spec`, `/v1/specs` scan/list/run-wave, `anvil spec list|run`, 3-task diamond E2E on `MockReplayAdapter` (wave order, separate sessions, persisted rows); +12 tests (69 total). First run on the macOS box: installed Rust via rustup; baseline was 57/57.

@@ -73,6 +73,7 @@ anvil/
     ├── local-harness/              # built-in local-LLM agent (Hashline, KV-stable prompt, wires)
     ├── core-spec/                  # .kiro/specs/ parser, wave DAG (used by anvild)
     └── cli/                        # `anvil` thin CLI client
+apps/desktop/                       # React 19 + Vite web UI (pnpm dev / pnpm test / pnpm e2e)
     # Planned in M2-M4:
     # ├── core-broker/              # Hook Bus (exit-2), Autonomy, MCP Gateway, Keyring
     # ├── core-sandbox/             # OS Sandbox (Seatbelt, bwrap+Landlock, WSL2/JobObject)

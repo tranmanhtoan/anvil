@@ -71,6 +71,10 @@ pub enum AgUiFrame {
         projects: Vec<crate::Project>,
         sessions: Vec<crate::Session>,
     },
+    /// A session was created (HTTP, `ask`, or a spec wave).
+    SessionCreated {
+        session: crate::Session,
+    },
     SessionEvent {
         event: SessionEvent,
     },
