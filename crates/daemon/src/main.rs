@@ -19,6 +19,10 @@ struct Args {
     /// Directory containing declarative *.adapter.toml manifests
     #[arg(long, default_value = "adapters")]
     adapters_dir: PathBuf,
+    /// Extra browser origin allowed by CORS (repeatable), e.g. a UI dev server
+    /// `http://localhost:5173`. Loopback on the bind port and Tauri are always allowed.
+    #[arg(long = "cors-origin")]
+    cors_origins: Vec<String>,
 }
 
 #[tokio::main]
@@ -30,7 +34,10 @@ async fn main() -> anyhow::Result<()> {
         .init();
 
     let args = Args::parse();
-    let state = AppState::new(&args.data_dir, &args.adapters_dir)?;
+    let mut state = AppState::new(&args.data_dir, &args.adapters_dir)?;
+    let mut origins = anvil_daemon::auth::default_origins(args.bind.port());
+    origins.extend(args.cors_origins);
+    state.cors_origins = std::sync::Arc::new(origins);
     let adapters_count = state.adapters.len();
     let app = build_router(state);
 
@@ -38,6 +45,7 @@ async fn main() -> anyhow::Result<()> {
     tracing::info!(
         bind = %args.bind,
         data_dir = %args.data_dir.display(),
+        token_file = %args.data_dir.join(anvil_daemon::auth::TOKEN_FILE).display(),
         adapters = adapters_count,
         telemetry = "disabled",
         "anvild ready"

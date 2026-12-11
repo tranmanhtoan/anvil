@@ -27,10 +27,14 @@ use serde::Deserialize;
 use serde_json::json;
 use tokio::sync::broadcast;
 use tokio_stream::wrappers::BroadcastStream;
-use tower_http::cors::CorsLayer;
+pub mod auth;
 
 #[derive(Clone)]
 pub struct AppState {
+    /// Bearer token every non-health request must present (`<data_dir>/daemon.token`).
+    pub token: Arc<str>,
+    /// Browser origins allowed by CORS. Defaults to loopback on 7700 + Tauri.
+    pub cors_origins: Arc<Vec<String>>,
     pub store: Store,
     pub worktrees: WorktreeManager,
     pub adapters: Arc<AdapterRegistry>,
@@ -42,6 +46,7 @@ impl AppState {
     pub fn new(data_dir: impl AsRef<Path>, adapters_dir: impl AsRef<Path>) -> anyhow::Result<Self> {
         let data_dir = data_dir.as_ref();
         std::fs::create_dir_all(data_dir)?;
+        let token: Arc<str> = auth::load_or_create_token(data_dir)?.into();
         let store = Store::open(data_dir.join("anvil.db"))?;
         let worktrees = WorktreeManager::new(data_dir);
         let adapters = Arc::new(AdapterRegistry::load_dir(adapters_dir.as_ref())?);
@@ -54,6 +59,8 @@ impl AppState {
             TurnRateLimiter::per_minute(60),
         ));
         Ok(Self {
+            token,
+            cors_origins: Arc::new(auth::default_origins(7700)),
             store,
             worktrees,
             adapters,
@@ -164,7 +171,9 @@ pub fn build_router(state: AppState) -> Router {
         .route("/v1/sessions/{id}/turn", post(send_turn))
         .route("/v1/sessions/{id}/rewind", post(rewind_session))
         .route("/v1/sessions/{id}/fork", post(fork_session))
-        .layer(CorsLayer::permissive())
+        .layer(axum::middleware::from_fn_with_state(state.clone(), auth::require_token))
+        // Outermost, so CORS preflights are answered before the token check.
+        .layer(auth::cors_layer(&state.cors_origins))
         .with_state(state)
 }
 
@@ -558,6 +567,73 @@ mod tests {
     use super::*;
     use std::process::Command;
 
+    fn authed_client(token: &str) -> reqwest::Client {
+        let mut headers = reqwest::header::HeaderMap::new();
+        headers.insert(
+            reqwest::header::AUTHORIZATION,
+            format!("Bearer {token}").parse().unwrap(),
+        );
+        reqwest::Client::builder().default_headers(headers).build().unwrap()
+    }
+
+    #[tokio::test]
+    async fn token_and_cors_guard_the_api() {
+        let data = tempfile::tempdir().unwrap();
+        let adapters_dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../adapters");
+        let state = AppState::new(data.path(), &adapters_dir).expect("app state");
+        let token = state.token.clone();
+        assert_eq!(
+            std::fs::read_to_string(data.path().join(auth::TOKEN_FILE)).unwrap(),
+            &*token
+        );
+        let app = build_router(state);
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let base = format!("http://{}", listener.local_addr().unwrap());
+        tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
+        let anon = reqwest::Client::new();
+
+        // Health stays open so clients can detect the daemon.
+        assert!(anon.get(format!("{base}/v1/health")).send().await.unwrap().status().is_success());
+        // Everything else needs the token.
+        let r = anon.get(format!("{base}/v1/projects")).send().await.unwrap();
+        assert_eq!(r.status(), StatusCode::UNAUTHORIZED);
+        let r = anon
+            .get(format!("{base}/v1/projects"))
+            .bearer_auth("wrong")
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(r.status(), StatusCode::UNAUTHORIZED);
+        let r = anon.get(format!("{base}/v1/projects")).bearer_auth(&*token).send().await.unwrap();
+        assert!(r.status().is_success());
+        // `?token=` is accepted only on the SSE stream.
+        let r = anon.get(format!("{base}/v1/projects?token={token}")).send().await.unwrap();
+        assert_eq!(r.status(), StatusCode::UNAUTHORIZED);
+        let r = anon.get(format!("{base}/v1/stream?token={token}")).send().await.unwrap();
+        assert!(r.status().is_success());
+        drop(r);
+
+        // CORS: only allowlisted origins get Access-Control-Allow-Origin.
+        let acao = |origin: &'static str| {
+            let anon = anon.clone();
+            let url = format!("{base}/v1/projects");
+            let token = token.clone();
+            async move {
+                anon.get(url)
+                    .bearer_auth(&*token)
+                    .header("Origin", origin)
+                    .send()
+                    .await
+                    .unwrap()
+                    .headers()
+                    .get("access-control-allow-origin")
+                    .map(|v| v.to_str().unwrap().to_string())
+            }
+        };
+        assert_eq!(acao("http://127.0.0.1:7700").await.as_deref(), Some("http://127.0.0.1:7700"));
+        assert_eq!(acao("https://evil.example").await, None);
+    }
+
     fn init_git_repo(dir: &Path) {
         let run = |args: &[&str]| {
             let status = Command::new("git")
@@ -583,6 +659,7 @@ mod tests {
 
         let adapters_dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../adapters");
         let state = AppState::new(data.path(), &adapters_dir).expect("app state");
+        let token = state.token.clone();
         let app = build_router(state);
 
         let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
@@ -592,7 +669,7 @@ mod tests {
         });
 
         let base = format!("http://{addr}");
-        let client = reqwest::Client::new();
+        let client = authed_client(&token);
 
         // 1. Health & zero-telemetry verification
         let h: HealthResponse = client
@@ -730,6 +807,7 @@ mod tests {
             .create_session(&p.id, None, "mock", "wt", "/tmp/wt", anvil_protocol::AutonomyTier::Low, None)
             .unwrap();
         let broker = state.broker.clone();
+        let token = state.token.clone();
         let app = build_router(state);
         let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
         let base = format!("http://{}", listener.local_addr().unwrap());
@@ -744,7 +822,7 @@ mod tests {
             hook_depth: 0,
         };
         let task = tokio::spawn(async move { broker.authorize(&req).await.unwrap() });
-        let client = reqwest::Client::new();
+        let client = authed_client(&token);
         let pending = loop {
             let r: ApprovalsResponse = client
                 .get(format!("{base}/v1/approvals?status=pending"))

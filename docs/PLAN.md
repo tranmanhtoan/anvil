@@ -49,6 +49,11 @@
 - [x] Implement **Adapter Healthcheck Endpoint** (`GET /v1/adapters/health`) running each manifest's `[healthcheck]` command with timeout so UI/CLI shows which engines are installed & signed in.
 - [x] **DoD Tests:** Fake stdio subprocess test scripts (no live API spend!) verifying ACP handshake + `fs/write_text_file` mediated through Hook Bus, NDJSON stream parsing with partial chunks, and process-tree cleanup on cancellation.
 
+#### M2.3b — Localhost Security, Rovo `http_sse` & UX Level 1 (from `docs/harness-survey-and-product-blueprint.md` §7.1)
+- [x] Replace `CorsLayer::permissive()` with a strict origin allowlist (loopback on the bind port + Tauri, extra via `--cors-origin`) and require a bearer token from `<data_dir>/daemon.token` (0600 on unix) on every route except `GET /v1/health`; `/v1/stream` also accepts `?token=`. CLI reads `--token` / `ANVIL_TOKEN` / `<data-dir>/daemon.token`.
+- [ ] `http_sse` runner (`crates/core-adapters/src/http_sse.rs`) for Atlassian Rovo Dev (`acli rovodev serve`).
+- [ ] `PreflightScanner` 2-phase (`probe.rs`): phase 1 no-subprocess scan (PATH, config files, local LLM ports), phase 2 background `health::check_all`; `GET /v1/preflight`.
+- [ ] UX Level 1 CLI: `anvil ask`, `anvil apply` (+ `POST /v1/sessions/{id}/apply`, `WorktreeManager::remove`), `anvil tier <1|2|3|4>`.
 #### M2.4 — `crates/core-spec`: Kiro `.kiro/specs/` Parser & Wave DAG Runner
 - [ ] Add `crates/core-spec` to workspace `Cargo.toml`.
 - [ ] Parse `.kiro/specs/<feature>/` (`requirements.md` EARS clauses `WHEN ... THE SYSTEM SHALL ...`, `design.md`, and `tasks.md` checkboxes + dependency annotations `depends_on: [1.1, 1.2]`) into a validated DAG (detect cycles!).

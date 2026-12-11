@@ -11,6 +11,12 @@ struct Cli {
     /// Base URL of running anvild daemon (or set ANVIL_DAEMON_URL)
     #[arg(long)]
     daemon: Option<String>,
+    /// Daemon bearer token (or set ANVIL_TOKEN). Defaults to reading <data-dir>/daemon.token.
+    #[arg(long)]
+    token: Option<String>,
+    /// anvild data directory, used to find daemon.token (or set ANVIL_DATA_DIR)
+    #[arg(long, default_value = ".anvil-dev")]
+    data_dir: std::path::PathBuf,
 
     #[command(subcommand)]
     command: Commands,
@@ -86,7 +92,39 @@ enum SessionCmd {
 #[tokio::main]
 async fn main() -> anyhow::Result<()> {
     let cli = Cli::parse();
-    let client = reqwest::Client::new();
+    let data_dir = std::env::var_os("ANVIL_DATA_DIR")
+        .map(std::path::PathBuf::from)
+        .unwrap_or_else(|| cli.data_dir.clone());
+    let token = cli
+        .token
+        .clone()
+        .or_else(|| std::env::var("ANVIL_TOKEN").ok())
+        .or_else(|| std::fs::read_to_string(data_dir.join("daemon.token")).ok())
+        .map(|t| t.trim().to_string())
+        .filter(|t| !t.is_empty());
+    let mut headers = reqwest::header::HeaderMap::new();
+    if let Some(t) = &token {
+        headers.insert(reqwest::header::AUTHORIZATION, format!("Bearer {t}").parse()?);
+    }
+    let client = reqwest::Client::builder().default_headers(headers).build()?;
+    let result = run(cli, &client).await;
+    if let Err(e) = &result {
+        let unauthorized = e
+            .downcast_ref::<reqwest::Error>()
+            .and_then(reqwest::Error::status)
+            == Some(reqwest::StatusCode::UNAUTHORIZED);
+        if unauthorized {
+            eprintln!(
+                "hint: anvild rejected the token. Pass --token, set ANVIL_TOKEN, or point \
+                 --data-dir at the daemon's data dir (looked in {}).",
+                data_dir.display()
+            );
+        }
+    }
+    result
+}
+
+async fn run(cli: Cli, client: &reqwest::Client) -> anyhow::Result<()> {
     let daemon_url = cli
         .daemon
         .or_else(|| std::env::var("ANVIL_DAEMON_URL").ok())

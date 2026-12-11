@@ -10,7 +10,7 @@
 - **Repository:** `https://github.com/tranmanhtoan/anvil` (Private, branch `main`)
 - **Phase 1 MVP Progress:** **~50%** (M1, M2.1, M2.2, M2.3 done)
 - **Overall 100x Roadmap Progress:** **~8–10%**
-- **Verified Test Baseline:** `cargo test --workspace` → **42/42 passed, 0 failed, 0 warnings**
+- **Verified Test Baseline:** `cargo test --workspace` → **46/46 passed, 0 failed, 0 warnings**
 
 ---
 
@@ -25,8 +25,14 @@
 ---
 
 ## Exact Next Task to Pick Up
-1. **M2.4 `core-spec`** (EARS/tasks parser + wave DAG scheduler), or **M3.2 `local-harness`** in parallel.
+1. **M2.3b remainder** (see `docs/PLAN.md` M2.3b): Rovo `http_sse` runner, `PreflightScanner` 2-phase, UX Level 1 (`anvil ask` / `apply` / `tier`).
+2. **M2.4 `core-spec`** (EARS/tasks parser + wave DAG scheduler).
 
+M2.3b security notes:
+- `anvild` now requires `Authorization: Bearer <token>` on every route except `GET /v1/health` (and CORS preflights). The token lives in `<data_dir>/daemon.token`, created on first start (0600 on unix; on Windows it inherits the data dir ACL). `/v1/stream` also accepts `?token=` because browser `EventSource` cannot send headers.
+- CORS allows only `http://127.0.0.1:<port>`, `http://localhost:<port>`, `tauri://localhost`, `http://tauri.localhost`, plus any `--cors-origin`. A UI dev server (e.g. Vite on 5173) must be passed with `--cors-origin http://localhost:5173`.
+- CLI finds the token via `--token`, `ANVIL_TOKEN`, or `<--data-dir | ANVIL_DATA_DIR>/daemon.token` (default `.anvil-dev`, same as `anvild`). On 401 it prints a hint.
+- Breaking change: any script calling `/v1/*` with curl must now send the token.
 M2.3 Codex notes:
 - `CodexAdapter` (`src/codex.rs`): `initialize` → `initialized` → `thread/start` → `turn/start` (cwd, `approvalPolicy: "untrusted"`, `sandboxPolicy` = `readOnly` at `read_only`, else `workspaceWrite` on the worktree with network only at `high`), then reads until `turn/completed`. `item/commandExecution/requestApproval` and `item/fileChange/requestApproval` go through `Broker::authorize`; file changes outside the worktree are declined first. `item/permissions/requestApproval` grants nothing.
 - Shared JSON-RPC line peer and broker gate live in `src/rpc.rs` (used by ACP and Codex).
@@ -49,6 +55,7 @@ M2.1 notes for the next agent:
 
 ---
 ## Verified Milestone Log
+- **M2.3b security (2026-12-10):** strict CORS + `daemon.token` bearer auth in `anvild`, token-aware CLI; +4 tests (46 total, includes the Rovo manifest test from the uncommitted `HttpSse` work).
 - **M2.3 complete (2026-12-10):** Codex app-server runner + shared `rpc.rs` (ACP rewritten on it); +5 tests (42 total).
 - **M2.3 partial (2026-12-10):** ACP stdio runner, NDJSON runner, adapter healthcheck endpoint, `SandboxedCommand::spawn`, `SandboxPolicy::check_read`; +9 tests (37 total). Codex RPC runner not done.
 - **M2.2 (2026-12-10) — `core-sandbox` complete:** new crate `anvil-sandbox` (`SandboxPolicy` + `check_write`, Seatbelt profile + bwrap argv generators, WSL wrapper, Windows Job Object / unix process-group tree reaper, timeout + cancel kill). +8 tests (28 total).
