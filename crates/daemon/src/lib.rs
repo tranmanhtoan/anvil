@@ -28,6 +28,7 @@ use serde_json::json;
 use tokio::sync::broadcast;
 use tokio_stream::wrappers::BroadcastStream;
 pub mod auth;
+mod ux;
 
 #[derive(Clone)]
 pub struct AppState {
@@ -49,7 +50,7 @@ impl AppState {
         let token: Arc<str> = auth::load_or_create_token(data_dir)?.into();
         let store = Store::open(data_dir.join("anvil.db"))?;
         let worktrees = WorktreeManager::new(data_dir);
-        let adapters = Arc::new(AdapterRegistry::load_dir(adapters_dir.as_ref())?);
+        let adapters = Arc::new(AdapterRegistry::load_with_builtins(adapters_dir.as_ref())?);
         let (events_tx, _) = broadcast::channel(256);
         // ponytail: hooks load per project root once live adapters route tool calls (M2.3); empty for now.
         let broker = Arc::new(Broker::new(
@@ -123,6 +124,7 @@ impl From<WorktreeError> for ApiError {
             WorktreeError::NotAGitRepo(p) => {
                 Self::BadRequest(format!("not a git repository: {}", p.display()))
             }
+            e @ WorktreeError::DirtyRoot(_) => Self::Conflict(e.to_string()),
             other => Self::Internal(other.to_string()),
         }
     }
@@ -172,6 +174,10 @@ pub fn build_router(state: AppState) -> Router {
         .route("/v1/sessions/{id}/turn", post(send_turn))
         .route("/v1/sessions/{id}/rewind", post(rewind_session))
         .route("/v1/sessions/{id}/fork", post(fork_session))
+        .route("/v1/sessions/{id}/apply", post(ux::apply_session))
+        .route("/v1/settings", get(ux::get_settings).post(ux::update_settings))
+        .route("/v1/ask", post(ux::ask))
+        .route("/v1/current", get(ux::current))
         .layer(axum::middleware::from_fn_with_state(state.clone(), auth::require_token))
         // Outermost, so CORS preflights are answered before the token check.
         .layer(auth::cors_layer(&state.cors_origins))
@@ -384,6 +390,11 @@ async fn send_turn(
     Json(req): Json<SendTurnRequest>,
 ) -> Result<Json<SendTurnResponse>, ApiError> {
     let session = state.store.get_session(&id)?;
+    if session.status == SessionStatus::Done {
+        return Err(ApiError::Conflict(
+            "session was applied and its worktree removed; start a new session".into(),
+        ));
+    }
     state.broker.check_turn(&session.id).map_err(|retry| {
         ApiError::TooManyRequests(format!("turn rate limit hit; retry in {}s", retry.as_secs() + 1))
     })?;
@@ -662,6 +673,83 @@ mod tests {
         };
         assert_eq!(acao("http://127.0.0.1:7700").await.as_deref(), Some("http://127.0.0.1:7700"));
         assert_eq!(acao("https://evil.example").await, None);
+    }
+
+    #[tokio::test]
+    async fn ask_reuses_session_then_apply_lands_uncommitted_changes() {
+        use anvil_protocol::{
+            ApplySessionResponse, AskRequest, AskResponse, CurrentResponse, SettingsResponse,
+            UpdateSettingsRequest,
+        };
+        let repo = tempfile::tempdir().unwrap();
+        let data = tempfile::tempdir().unwrap();
+        init_git_repo(repo.path());
+        let adapters_dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../adapters");
+        let state = AppState::new(data.path(), &adapters_dir).expect("app state");
+        let token = state.token.clone();
+        let app = build_router(state);
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let base = format!("http://{}", listener.local_addr().unwrap());
+        tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
+        let client = authed_client(&token);
+        let root = repo.path().to_string_lossy().to_string();
+
+        // Tier: default 1, invalid rejected, 2 => medium autonomy for new sessions.
+        let s: SettingsResponse = client.get(format!("{base}/v1/settings")).send().await.unwrap().json().await.unwrap();
+        assert_eq!(s.ux_tier.0, 1);
+        let bad = client.post(format!("{base}/v1/settings")).json(&UpdateSettingsRequest { ux_tier: 5 }).send().await.unwrap();
+        assert_eq!(bad.status(), StatusCode::BAD_REQUEST);
+        client.post(format!("{base}/v1/settings")).json(&UpdateSettingsRequest { ux_tier: 2 }).send().await.unwrap();
+
+        let ask = |prompt: &str| AskRequest {
+            root_path: root.clone(),
+            prompt: prompt.into(),
+            engine_id: Some("mock".into()),
+            new_session: false,
+        };
+        let first: AskResponse = client.post(format!("{base}/v1/ask")).json(&ask("write:feature.rs:pub fn a() {}\n"))
+            .send().await.unwrap().json().await.unwrap();
+        assert!(first.created_session);
+        assert_eq!(first.session.autonomy_tier, anvil_protocol::AutonomyTier::Medium);
+        let second: AskResponse = client.post(format!("{base}/v1/ask")).json(&ask("write:src/b.rs:fn b() {}\n"))
+            .send().await.unwrap().json().await.unwrap();
+        assert!(!second.created_session);
+        assert_eq!(second.session.id, first.session.id);
+        // Nothing reached the user's repo yet.
+        assert!(!repo.path().join("feature.rs").exists());
+
+        let cur: CurrentResponse = client.get(format!("{base}/v1/current")).query(&[("root", root.as_str())])
+            .send().await.unwrap().json().await.unwrap();
+        assert_eq!(cur.session.unwrap().id, first.session.id);
+
+        let sid = first.session.id.clone();
+        let applied: ApplySessionResponse = client.post(format!("{base}/v1/sessions/{sid}/apply"))
+            .send().await.unwrap().json().await.unwrap();
+        assert!(applied.applied);
+        let mut files = applied.files.clone();
+        files.sort();
+        assert_eq!(files, ["feature.rs", "src/b.rs"]);
+        // The mock adapter trims the prompt, so no trailing newline.
+        assert_eq!(std::fs::read_to_string(repo.path().join("feature.rs")).unwrap(), "pub fn a() {}");
+        assert!(repo.path().join("src/b.rs").exists());
+        assert!(!Path::new(&first.session.worktree_path).exists());
+
+        // Applied sessions are closed.
+        let again = client.post(format!("{base}/v1/sessions/{sid}/apply")).send().await.unwrap();
+        assert_eq!(again.status(), StatusCode::CONFLICT);
+        let turn = client.post(format!("{base}/v1/sessions/{sid}/turn"))
+            .json(&SendTurnRequest { prompt: "hi".into() }).send().await.unwrap();
+        assert_eq!(turn.status(), StatusCode::CONFLICT);
+        let cur: CurrentResponse = client.get(format!("{base}/v1/current")).query(&[("root", root.as_str())])
+            .send().await.unwrap().json().await.unwrap();
+        assert!(cur.session.is_none() && cur.project.is_some());
+
+        // Not a git repo.
+        let plain = tempfile::tempdir().unwrap();
+        let r = client.post(format!("{base}/v1/ask"))
+            .json(&AskRequest { root_path: plain.path().to_string_lossy().into(), prompt: "x".into(), engine_id: Some("mock".into()), new_session: false })
+            .send().await.unwrap();
+        assert_eq!(r.status(), StatusCode::BAD_REQUEST);
     }
 
     fn init_git_repo(dir: &Path) {

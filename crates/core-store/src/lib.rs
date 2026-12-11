@@ -88,6 +88,25 @@ CREATE TABLE IF NOT EXISTS approvals (
 );
 "#;
 
+/// Ordered schema migrations; entry `i` moves `PRAGMA user_version` from `i` to `i + 1`.
+/// Append only, never edit a shipped entry.
+const MIGRATIONS: &[&str] = &[
+    // 1: key/value settings (UX tier, default engine, ...).
+    "CREATE TABLE IF NOT EXISTS settings (key TEXT PRIMARY KEY, value TEXT NOT NULL);",
+];
+
+fn init_schema(conn: &Connection) -> StoreResult<()> {
+    conn.execute_batch(SCHEMA_SQL)?;
+    let version: i64 = conn.query_row("PRAGMA user_version", [], |r| r.get(0))?;
+    for (i, sql) in MIGRATIONS.iter().enumerate().skip(version.max(0) as usize) {
+        conn.execute_batch(&format!(
+            "BEGIN; {sql} PRAGMA user_version = {}; COMMIT;",
+            i + 1
+        ))?;
+    }
+    Ok(())
+}
+
 #[derive(Clone)]
 pub struct Store {
     conn: Arc<Mutex<Connection>>,
@@ -99,7 +118,7 @@ impl Store {
             let _ = std::fs::create_dir_all(parent);
         }
         let conn = Connection::open(path)?;
-        conn.execute_batch(SCHEMA_SQL)?;
+        init_schema(&conn)?;
         Ok(Self {
             conn: Arc::new(Mutex::new(conn)),
         })
@@ -107,7 +126,7 @@ impl Store {
 
     pub fn open_in_memory() -> StoreResult<Self> {
         let conn = Connection::open_in_memory()?;
-        conn.execute_batch(SCHEMA_SQL)?;
+        init_schema(&conn)?;
         Ok(Self {
             conn: Arc::new(Mutex::new(conn)),
         })
@@ -342,6 +361,23 @@ impl Store {
             )
             .optional()?;
         Ok(sha)
+    }
+
+    pub fn get_setting(&self, key: &str) -> StoreResult<Option<String>> {
+        let conn = self.conn.lock().expect("store lock");
+        Ok(conn
+            .query_row("SELECT value FROM settings WHERE key = ?1", params![key], |r| r.get(0))
+            .optional()?)
+    }
+
+    pub fn set_setting(&self, key: &str, value: &str) -> StoreResult<()> {
+        let conn = self.conn.lock().expect("store lock");
+        conn.execute(
+            "INSERT INTO settings (key, value) VALUES (?1, ?2)
+             ON CONFLICT(key) DO UPDATE SET value = excluded.value",
+            params![key, value],
+        )?;
+        Ok(())
     }
 
     pub fn create_approval(
@@ -610,6 +646,23 @@ mod tests {
         let projects = reopened.list_projects().expect("list");
         assert_eq!(projects.len(), 1);
         assert_eq!(projects[0].name, "alpha");
+    }
+
+    #[test]
+    fn migrations_run_once_and_settings_persist() {
+        let dir = tempfile::tempdir().unwrap();
+        let db = dir.path().join("anvil.db");
+        {
+            let store = Store::open(&db).unwrap();
+            assert_eq!(store.get_setting("ux_tier").unwrap(), None);
+            store.set_setting("ux_tier", "2").unwrap();
+            store.set_setting("ux_tier", "3").unwrap();
+        }
+        let store = Store::open(&db).unwrap();
+        assert_eq!(store.get_setting("ux_tier").unwrap().as_deref(), Some("3"));
+        let conn = store.conn.lock().unwrap();
+        let v: i64 = conn.query_row("PRAGMA user_version", [], |r| r.get(0)).unwrap();
+        assert_eq!(v, MIGRATIONS.len() as i64);
     }
 }
 

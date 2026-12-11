@@ -79,7 +79,37 @@ pub struct AdapterRegistry {
     manifests: BTreeMap<String, AdapterManifest>,
 }
 
+/// Built-in manifests compiled into the binary, so `anvild` works from any directory.
+const BUILTIN_MANIFESTS: &[(&str, &str)] = &[
+    ("antigravity", include_str!("../../../adapters/antigravity.adapter.toml")),
+    ("claude-code", include_str!("../../../adapters/claude-code.adapter.toml")),
+    ("codex", include_str!("../../../adapters/codex.adapter.toml")),
+    ("kiro", include_str!("../../../adapters/kiro.adapter.toml")),
+    ("local", include_str!("../../../adapters/local.adapter.toml")),
+    ("mock", include_str!("../../../adapters/mock.adapter.toml")),
+];
+
 impl AdapterRegistry {
+    pub fn builtin() -> AdapterResult<Self> {
+        let mut manifests = BTreeMap::new();
+        for (name, raw) in BUILTIN_MANIFESTS {
+            let m = AdapterManifest::from_toml_str(raw).map_err(|source| AdapterError::Manifest {
+                path: PathBuf::from(format!("<builtin>/{name}.adapter.toml")),
+                source,
+            })?;
+            manifests.insert(m.id.clone(), m);
+        }
+        Ok(Self { manifests })
+    }
+
+    /// Built-in manifests overlaid by `dir`; a manifest in `dir` replaces the built-in with
+    /// the same id. A missing `dir` leaves just the built-ins.
+    pub fn load_with_builtins(dir: &Path) -> AdapterResult<Self> {
+        let mut reg = Self::builtin()?;
+        reg.manifests.extend(Self::load_dir(dir)?.manifests);
+        Ok(reg)
+    }
+
     pub fn load_dir(dir: &Path) -> AdapterResult<Self> {
         let mut manifests = BTreeMap::new();
         if !dir.exists() {
@@ -243,6 +273,22 @@ mod tests {
         assert!(reg.get("claude-code").is_some());
         assert!(reg.get("local").is_some());
         assert!(reg.get("mock").is_some());
+    }
+
+    #[test]
+    fn builtins_load_without_a_directory_and_dir_overrides() {
+        let missing = Path::new("definitely/not/here");
+        let reg = AdapterRegistry::load_with_builtins(missing).unwrap();
+        assert_eq!(reg.len(), BUILTIN_MANIFESTS.len());
+        assert_eq!(reg.get("kiro").unwrap().display_name, "AWS Kiro");
+        let dir = tempfile::tempdir().unwrap();
+        fs::write(
+            dir.path().join("kiro.adapter.toml"),
+            "schema_version = 1\nid = \"kiro\"\ndisplay_name = \"My Kiro\"\ntransport = \"mock\"\n",
+        )
+        .unwrap();
+        let reg = AdapterRegistry::load_with_builtins(dir.path()).unwrap();
+        assert_eq!(reg.get("kiro").unwrap().display_name, "My Kiro");
     }
 
     #[tokio::test]

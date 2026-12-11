@@ -53,7 +53,7 @@
 - [x] Replace `CorsLayer::permissive()` with a strict origin allowlist (loopback on the bind port + Tauri, extra via `--cors-origin`) and require a bearer token from `<data_dir>/daemon.token` (0600 on unix) on every route except `GET /v1/health`; `/v1/stream` also accepts `?token=`. CLI reads `--token` / `ANVIL_TOKEN` / `<data-dir>/daemon.token`.
 - [ ] `http_sse` runner (`crates/core-adapters/src/http_sse.rs`) for Atlassian Rovo Dev (`acli rovodev serve`).
 - [x] `PreflightScanner` 2-phase (`probe.rs`): phase 1 no-subprocess scan (PATH, config files, local LLM ports), phase 2 background `health::check_all`; `GET /v1/preflight`; `anvil doctor`. *(Blueprint §5.2 groups A–C. D `ContextImporter` and E stack/LSP detection not done.)*
-- [ ] UX Level 1 CLI: `anvil ask`, `anvil apply` (+ `POST /v1/sessions/{id}/apply`, `WorktreeManager::remove`), `anvil tier <1|2|3|4>`.
+- [x] UX Level 1 CLI: `anvil ask`, `anvil apply` (+ `POST /v1/sessions/{id}/apply`, `WorktreeManager::remove`), `anvil rewind`, `anvil tier <1|2|3|4>`; CLI auto-starts `anvild`; default data dir = per-user app-data; built-in manifests embedded (`include_str!`); `settings` table via `PRAGMA user_version` migrations.
 #### M2.4 — `crates/core-spec`: Kiro `.kiro/specs/` Parser & Wave DAG Runner
 - [ ] Add `crates/core-spec` to workspace `Cargo.toml`.
 - [ ] Parse `.kiro/specs/<feature>/` (`requirements.md` EARS clauses `WHEN ... THE SYSTEM SHALL ...`, `design.md`, and `tasks.md` checkboxes + dependency annotations `depends_on: [1.1, 1.2]`) into a validated DAG (detect cycles!).

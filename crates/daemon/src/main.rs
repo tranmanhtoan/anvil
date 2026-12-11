@@ -12,11 +12,12 @@ struct Args {
     #[arg(long, default_value = "127.0.0.1:7700")]
     bind: SocketAddr,
 
-    /// Out-of-tree data directory (SQLite DB, worktree pool, Shadow-Git stores)
-    #[arg(long, default_value = ".anvil-dev")]
-    data_dir: PathBuf,
+    /// Out-of-tree data directory (SQLite DB, worktree pool, Shadow-Git stores).
+    /// Defaults to the per-user app-data dir (e.g. %LOCALAPPDATA%\anvil) or ANVIL_DATA_DIR.
+    #[arg(long)]
+    data_dir: Option<PathBuf>,
 
-    /// Directory containing declarative *.adapter.toml manifests
+    /// Extra *.adapter.toml manifests; same-id files override the built-ins.
     #[arg(long, default_value = "adapters")]
     adapters_dir: PathBuf,
     /// Extra browser origin allowed by CORS (repeatable), e.g. a UI dev server
@@ -34,7 +35,11 @@ async fn main() -> anyhow::Result<()> {
         .init();
 
     let args = Args::parse();
-    let mut state = AppState::new(&args.data_dir, &args.adapters_dir)?;
+    let data_dir = args
+        .data_dir
+        .or_else(|| std::env::var_os("ANVIL_DATA_DIR").map(PathBuf::from))
+        .unwrap_or_else(anvil_protocol::default_data_dir);
+    let mut state = AppState::new(&data_dir, &args.adapters_dir)?;
     let mut origins = anvil_daemon::auth::default_origins(args.bind.port());
     origins.extend(args.cors_origins);
     state.cors_origins = std::sync::Arc::new(origins);
@@ -44,8 +49,8 @@ async fn main() -> anyhow::Result<()> {
     let listener = tokio::net::TcpListener::bind(args.bind).await?;
     tracing::info!(
         bind = %args.bind,
-        data_dir = %args.data_dir.display(),
-        token_file = %args.data_dir.join(anvil_daemon::auth::TOKEN_FILE).display(),
+        data_dir = %data_dir.display(),
+        token_file = %data_dir.join(anvil_daemon::auth::TOKEN_FILE).display(),
         adapters = adapters_count,
         telemetry = "disabled",
         "anvild ready"

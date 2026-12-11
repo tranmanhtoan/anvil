@@ -1,0 +1,276 @@
+//! Level-1 endpoints: one-shot `ask`, the project's current session, `apply`, and settings.
+//! `ask` reuses the regular `create_session` / `send_turn` handlers so turn logic lives in
+//! one place.
+use std::path::{Path, PathBuf};
+
+use anvil_protocol::{
+    AgUiFrame, ApplySessionResponse, AskRequest, AskResponse, CreateSessionRequest,
+    CurrentResponse, EngineStatus, EventKind, PreflightReport, Project, SendTurnRequest, Session,
+    SessionStatus, SettingsResponse, UpdateSettingsRequest, UxTier,
+};
+use anvil_worktree::WorktreeError;
+use axum::Json;
+use axum::extract::{Path as AxumPath, Query, State};
+use serde::Deserialize;
+use serde_json::json;
+
+use crate::{ApiError, AppState};
+
+const UX_TIER_KEY: &str = "ux_tier";
+
+/// Engines `ask` may pick on its own, best first. Mock is excluded: it edits nothing real.
+const ASK_ENGINE_ORDER: &[&str] = &["claude-code", "codex", "kiro", "antigravity"];
+
+pub(crate) fn pick_engine(report: &PreflightReport) -> Option<String> {
+    ASK_ENGINE_ORDER
+        .iter()
+        .find(|id| {
+            report.engines.iter().any(|e| {
+                e.id == **id && matches!(e.status, EngineStatus::Ready | EngineStatus::WslAvailable)
+            })
+        })
+        .map(|id| id.to_string())
+}
+
+fn tier(state: &AppState) -> Result<UxTier, ApiError> {
+    Ok(state
+        .store
+        .get_setting(UX_TIER_KEY)?
+        .and_then(|v| v.parse().ok())
+        .and_then(UxTier::new)
+        .unwrap_or(UxTier::DEFAULT))
+}
+
+/// The repo top-level containing `dir` (so `ask` works from a subdirectory).
+async fn git_toplevel(dir: &Path) -> Result<PathBuf, ApiError> {
+    let out = tokio::process::Command::new("git")
+        .current_dir(dir)
+        .args(["rev-parse", "--show-toplevel"])
+        .output()
+        .await
+        .map_err(|e| ApiError::Internal(format!("git: {e}")))?;
+    if !out.status.success() {
+        return Err(ApiError::BadRequest(format!(
+            "{} is not inside a git repository",
+            dir.display()
+        )));
+    }
+    Ok(PathBuf::from(String::from_utf8_lossy(&out.stdout).trim()))
+}
+
+fn same_dir(a: &Path, b: &Path) -> bool {
+    match (std::fs::canonicalize(a), std::fs::canonicalize(b)) {
+        (Ok(a), Ok(b)) => a == b,
+        _ => false,
+    }
+}
+
+fn find_project(state: &AppState, root: &Path) -> Result<Option<Project>, ApiError> {
+    Ok(state
+        .store
+        .list_projects()?
+        .into_iter()
+        .find(|p| same_dir(Path::new(&p.root_path), root)))
+}
+
+/// Newest session of the project that has not been applied (sessions are listed newest first).
+fn current_session(
+    state: &AppState,
+    project_id: &str,
+    engine: Option<&str>,
+) -> Result<Option<Session>, ApiError> {
+    Ok(state
+        .store
+        .list_sessions(Some(project_id))?
+        .into_iter()
+        .find(|s| s.status != SessionStatus::Done && engine.is_none_or(|e| s.engine_id == e)))
+}
+
+pub(crate) async fn ask(
+    State(state): State<AppState>,
+    Json(req): Json<AskRequest>,
+) -> Result<Json<AskResponse>, ApiError> {
+    let root = git_toplevel(Path::new(&req.root_path)).await?;
+    let project = match find_project(&state, &root)? {
+        Some(p) => p,
+        None => {
+            let name = root
+                .file_name()
+                .map(|n| n.to_string_lossy().into_owned())
+                .unwrap_or_else(|| "project".into());
+            state
+                .store
+                .create_project(name, root.to_string_lossy(), "main")?
+        }
+    };
+    let existing = if req.new_session {
+        None
+    } else {
+        current_session(&state, &project.id, req.engine_id.as_deref())?
+    };
+    let (session, created_session) = match existing {
+        Some(s) => (s, false),
+        None => {
+            let engine_id = match req.engine_id {
+                Some(e) => e,
+                None => {
+                    use anvil_adapters::probe::{ScanEnv, scan_phase1, scan_phase2};
+                    let candidates: Vec<_> = state
+                        .adapters
+                        .list()
+                        .into_iter()
+                        .filter(|m| ASK_ENGINE_ORDER.contains(&m.id.as_str()))
+                        .collect();
+                    // Engines only; skip the local LLM port probe.
+                    let env = ScanEnv { llm_ports: Vec::new(), ..ScanEnv::from_os(None) };
+                    let report = scan_phase2(&candidates, scan_phase1(&candidates, &env).await).await;
+                    pick_engine(&report).ok_or_else(|| {
+                        ApiError::BadRequest(
+                            "no coding agent is ready. Run `anvil doctor` to see what is \
+                             missing, or pass --engine"
+                                .into(),
+                        )
+                    })?
+                }
+            };
+            let (_, Json(s)) = crate::create_session(
+                State(state.clone()),
+                Json(CreateSessionRequest {
+                    project_id: project.id.clone(),
+                    engine_id,
+                    autonomy_tier: tier(&state)?.default_autonomy(),
+                    budget_limit_usd: None,
+                }),
+            )
+            .await?;
+            (s, true)
+        }
+    };
+    let Json(turn) = crate::send_turn(
+        State(state.clone()),
+        AxumPath(session.id.clone()),
+        Json(SendTurnRequest { prompt: req.prompt }),
+    )
+    .await?;
+    Ok(Json(AskResponse {
+        project,
+        session: turn.session.clone(),
+        created_session,
+        turn,
+    }))
+}
+
+#[derive(Deserialize)]
+pub(crate) struct CurrentQuery {
+    root: String,
+}
+
+pub(crate) async fn current(
+    State(state): State<AppState>,
+    Query(q): Query<CurrentQuery>,
+) -> Result<Json<CurrentResponse>, ApiError> {
+    let Ok(root) = git_toplevel(Path::new(&q.root)).await else {
+        return Ok(Json(CurrentResponse { project: None, session: None }));
+    };
+    let project = find_project(&state, &root)?;
+    let session = match &project {
+        Some(p) => current_session(&state, &p.id, None)?,
+        None => None,
+    };
+    Ok(Json(CurrentResponse { project, session }))
+}
+
+/// Copies the session's changes into the user's working tree (uncommitted), then removes the
+/// worktree, its branch and its shadow store. The session becomes `done`.
+pub(crate) async fn apply_session(
+    State(state): State<AppState>,
+    AxumPath(id): AxumPath<String>,
+) -> Result<Json<ApplySessionResponse>, ApiError> {
+    let session = state.store.get_session(&id)?;
+    match session.status {
+        SessionStatus::Done => return Err(ApiError::Conflict("session was already applied".into())),
+        SessionStatus::Running => {
+            return Err(ApiError::Conflict("a turn is still running in this session".into()));
+        }
+        _ => {}
+    }
+    let project = state.store.get_project(&session.project_id)?;
+    let root = PathBuf::from(&project.root_path);
+    let wt = PathBuf::from(&session.worktree_path);
+    let (patch, files) = state.worktrees.export_patch(&root, &wt)?;
+    if patch.is_empty() {
+        return Ok(Json(ApplySessionResponse { files: Vec::new(), applied: false }));
+    }
+    state.worktrees.apply_to_root(&root, &patch).map_err(|e| match e {
+        WorktreeError::Git { stderr, .. } => ApiError::Conflict(format!(
+            "the changes no longer apply cleanly to {}: {stderr}",
+            root.display()
+        )),
+        other => other.into(),
+    })?;
+    state.worktrees.remove(&root, &wt)?;
+    let ev = state.store.append_event(
+        &session.id,
+        EventKind::TurnComplete,
+        json!({ "phase": "applied", "files": files }),
+        None,
+    )?;
+    state.emit(AgUiFrame::SessionEvent { event: ev });
+    state.store.update_session_status(&session.id, SessionStatus::Done)?;
+    state.emit(AgUiFrame::SessionStatusChanged {
+        session_id: session.id.clone(),
+        status: SessionStatus::Done,
+    });
+    Ok(Json(ApplySessionResponse { files, applied: true }))
+}
+
+pub(crate) async fn get_settings(
+    State(state): State<AppState>,
+) -> Result<Json<SettingsResponse>, ApiError> {
+    Ok(Json(SettingsResponse { ux_tier: tier(&state)? }))
+}
+
+pub(crate) async fn update_settings(
+    State(state): State<AppState>,
+    Json(req): Json<UpdateSettingsRequest>,
+) -> Result<Json<SettingsResponse>, ApiError> {
+    let t = UxTier::new(req.ux_tier)
+        .ok_or_else(|| ApiError::BadRequest("ux_tier must be 1, 2, 3 or 4".into()))?;
+    state.store.set_setting(UX_TIER_KEY, &t.0.to_string())?;
+    Ok(Json(SettingsResponse { ux_tier: t }))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use anvil_protocol::EngineProbe;
+
+    fn report(engines: &[(&str, EngineStatus)]) -> PreflightReport {
+        PreflightReport {
+            phase: 2,
+            elapsed_ms: 0,
+            engines: engines
+                .iter()
+                .map(|(id, status)| EngineProbe {
+                    id: id.to_string(),
+                    display_name: id.to_string(),
+                    command: None,
+                    binary_path: None,
+                    status: *status,
+                    detail: String::new(),
+                    config_files: Vec::new(),
+                })
+                .collect(),
+            tools: Vec::new(),
+            local_llms: Vec::new(),
+        }
+    }
+
+    #[test]
+    fn pick_engine_prefers_order_and_skips_unready_and_mock() {
+        use EngineStatus::*;
+        let r = report(&[("mock", Builtin), ("antigravity", Ready), ("kiro", WslAvailable), ("codex", Unhealthy)]);
+        assert_eq!(pick_engine(&r).as_deref(), Some("kiro"));
+        assert_eq!(pick_engine(&report(&[("mock", Builtin), ("codex", MissingBinary)])), None);
+    }
+}

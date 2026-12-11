@@ -13,6 +13,8 @@ pub enum WorktreeError {
     Git { cmd: String, stderr: String },
     #[error("repository path is not a git repository: {0}")]
     NotAGitRepo(PathBuf),
+    #[error("{0} has uncommitted changes to tracked files; commit or stash them first")]
+    DirtyRoot(PathBuf),
 }
 
 pub type WorktreeResult<T> = Result<T, WorktreeError>;
@@ -31,6 +33,18 @@ fn run_git(cwd: Option<&Path>, args: &[&str]) -> WorktreeResult<String> {
         });
     }
     Ok(String::from_utf8_lossy(&output.stdout).trim().to_string())
+}
+
+/// Like `run_git` but returns stdout untouched (patches need their trailing newline).
+fn git_raw(cwd: &Path, args: &[&str]) -> WorktreeResult<Vec<u8>> {
+    let output = Command::new("git").current_dir(cwd).args(args).output()?;
+    if !output.status.success() {
+        return Err(WorktreeError::Git {
+            cmd: format!("git {}", args.join(" ")),
+            stderr: String::from_utf8_lossy(&output.stderr).trim().to_string(),
+        });
+    }
+    Ok(output.stdout)
 }
 
 /// Out-of-tree Shadow-Git repository providing millisecond bidirectional
@@ -247,12 +261,69 @@ impl WorktreeManager {
         })
     }
 
+    /// Removes the worktree, its `anvil/<id>` branch in the user's repo, and its Shadow-Git
+    /// store. Best effort: missing pieces are ignored.
     pub fn remove(&self, repo_root: &Path, worktree_path: &Path) -> WorktreeResult<()> {
+        let branch = run_git(Some(worktree_path), &["rev-parse", "--abbrev-ref", "HEAD"]).ok();
         let _ = run_git(
             Some(repo_root),
             &["worktree", "remove", "--force", worktree_path.to_str().unwrap_or("")],
         );
+        if let Some(b) = branch.filter(|b| b.starts_with("anvil/")) {
+            let _ = run_git(Some(repo_root), &["branch", "-D", &b]);
+        }
+        if let Some(id) = worktree_path.file_name().and_then(|n| n.to_str()) {
+            let _ = fs::remove_dir_all(self.data_root.join("shadows").join(format!("{id}.git")));
+        }
         Ok(())
+    }
+
+    /// Changes in the worktree since it forked from the user's HEAD, as a binary patch, plus
+    /// the changed file list. Includes untracked files via `git add -N` (intent-to-add), which
+    /// writes no blobs into the object store the worktree shares with the user's repo.
+    pub fn export_patch(
+        &self,
+        repo_root: &Path,
+        worktree_path: &Path,
+    ) -> WorktreeResult<(Vec<u8>, Vec<String>)> {
+        let user_head = run_git(Some(repo_root), &["rev-parse", "HEAD"])?;
+        let base = run_git(Some(worktree_path), &["merge-base", "HEAD", &user_head])?;
+        run_git(Some(worktree_path), &["add", "--intent-to-add", "."])?;
+        let patch = git_raw(
+            worktree_path,
+            &["-c", "core.quotepath=false", "diff", "--binary", "--no-color", &base],
+        )?;
+        let files = run_git(
+            Some(worktree_path),
+            &["-c", "core.quotepath=false", "diff", "--name-only", &base],
+        )?
+        .lines()
+        .map(str::to_string)
+        .collect();
+        Ok((patch, files))
+    }
+
+    /// Applies a patch to the user's working tree only (no index update, no commit).
+    /// Refuses when tracked files have uncommitted changes. `git apply` is all-or-nothing,
+    /// so a patch that does not apply cleanly changes nothing.
+    // Verified on Windows with `core.autocrlf=true` (CRLF checkout, LF patch). Repos with
+    // unusual `.gitattributes` eol rules are untested; add `--3way` if they reject patches.
+    pub fn apply_to_root(&self, repo_root: &Path, patch: &[u8]) -> WorktreeResult<()> {
+        let dirty = run_git(Some(repo_root), &["status", "--porcelain", "--untracked-files=no"])?;
+        if !dirty.is_empty() {
+            return Err(WorktreeError::DirtyRoot(repo_root.to_path_buf()));
+        }
+        fs::create_dir_all(&self.data_root)?;
+        let file = self
+            .data_root
+            .join(format!("apply-{}.patch", Uuid::new_v4().simple()));
+        fs::write(&file, patch)?;
+        let res = run_git(
+            Some(repo_root),
+            &["apply", "--binary", "--whitespace=nowarn", file.to_str().unwrap_or("")],
+        );
+        let _ = fs::remove_file(&file);
+        res.map(|_| ())
     }
 }
 
@@ -312,5 +383,47 @@ mod tests {
         // User's main repo remained untouched!
         assert_eq!(fs::read_to_string(repo_dir.path().join("hello.txt")).unwrap(), "v1\n");
         assert!(!repo_dir.path().join("extra.txt").exists());
+    }
+
+    #[test]
+    fn export_apply_and_remove_leave_only_uncommitted_changes() {
+        let repo = tempfile::tempdir().unwrap();
+        let data = tempfile::tempdir().unwrap();
+        init_sample_repo(repo.path());
+        fs::write(repo.path().join("gone.txt"), "bye\n").unwrap();
+        run_git(Some(repo.path()), &["add", "."]).unwrap();
+        run_git(Some(repo.path()), &["commit", "-m", "two"]).unwrap();
+        let head = run_git(Some(repo.path()), &["rev-parse", "HEAD"]).unwrap();
+
+        let mgr = WorktreeManager::new(data.path());
+        let lease = mgr.allocate(repo.path(), None).unwrap();
+        fs::write(lease.path.join("hello.txt"), "v2\n").unwrap();
+        fs::create_dir_all(lease.path.join("src")).unwrap();
+        fs::write(lease.path.join("src/new.rs"), "fn x() {}\n").unwrap();
+        fs::write(lease.path.join("bin.dat"), [0u8, 159, 146, 150]).unwrap();
+        fs::remove_file(lease.path.join("gone.txt")).unwrap();
+
+        let (patch, mut files) = mgr.export_patch(repo.path(), &lease.path).unwrap();
+        files.sort();
+        assert_eq!(files, ["bin.dat", "gone.txt", "hello.txt", "src/new.rs"]);
+
+        // Dirty tracked file in the user's repo blocks the apply and changes nothing.
+        fs::write(repo.path().join("hello.txt"), "local edit\n").unwrap();
+        assert!(matches!(mgr.apply_to_root(repo.path(), &patch), Err(WorktreeError::DirtyRoot(_))));
+        run_git(Some(repo.path()), &["checkout", "--", "hello.txt"]).unwrap();
+
+        mgr.apply_to_root(repo.path(), &patch).unwrap();
+        assert_eq!(fs::read_to_string(repo.path().join("hello.txt")).unwrap(), "v2\n");
+        assert_eq!(fs::read_to_string(repo.path().join("src/new.rs")).unwrap(), "fn x() {}\n");
+        assert_eq!(fs::read(repo.path().join("bin.dat")).unwrap(), [0u8, 159, 146, 150]);
+        assert!(!repo.path().join("gone.txt").exists());
+        // No commit, no index change: HEAD unchanged, new files untracked.
+        assert_eq!(run_git(Some(repo.path()), &["rev-parse", "HEAD"]).unwrap(), head);
+        assert!(run_git(Some(repo.path()), &["diff", "--cached", "--name-only"]).unwrap().is_empty());
+
+        mgr.remove(repo.path(), &lease.path).unwrap();
+        assert!(!lease.path.exists());
+        assert!(run_git(Some(repo.path()), &["branch", "--list", "anvil/*"]).unwrap().is_empty());
+        assert!(!lease.shadow.shadow_dir().exists());
     }
 }

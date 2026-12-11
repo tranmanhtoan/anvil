@@ -5,6 +5,8 @@ use anvil_protocol::{
 };
 use clap::{Parser, Subcommand};
 
+mod level1;
+
 #[derive(Debug, Parser)]
 #[command(name = "anvil", about = "Anvil CLI — Thin Client for anvild")]
 struct Cli {
@@ -14,9 +16,10 @@ struct Cli {
     /// Daemon bearer token (or set ANVIL_TOKEN). Defaults to reading <data-dir>/daemon.token.
     #[arg(long)]
     token: Option<String>,
-    /// anvild data directory, used to find daemon.token (or set ANVIL_DATA_DIR)
-    #[arg(long, default_value = ".anvil-dev")]
-    data_dir: std::path::PathBuf,
+    /// anvild data directory, used to find daemon.token and when auto-starting anvild
+    /// (or set ANVIL_DATA_DIR). Defaults to the per-user app-data dir.
+    #[arg(long)]
+    data_dir: Option<std::path::PathBuf>,
 
     #[command(subcommand)]
     command: Commands,
@@ -30,6 +33,27 @@ enum Commands {
     Adapters,
     /// Scan installed engines, config files, tools and local LLM servers
     Doctor,
+    /// Ask a coding agent to do something in this folder (works in a sandbox copy)
+    Ask {
+        /// What you want done, e.g. "fix the crash when the cart is empty"
+        #[arg(required = true, num_args = 1..)]
+        prompt: Vec<String>,
+        /// Engine for a new session (default: the first ready one)
+        #[arg(long)]
+        engine: Option<String>,
+        /// Start a fresh session instead of continuing the open one
+        #[arg(long)]
+        new: bool,
+    },
+    /// Copy the sandbox changes into this folder (left uncommitted)
+    Apply,
+    /// Undo the last step in the sandbox
+    Rewind,
+    /// Show or set your experience tier (1 = beginner … 4 = control plane)
+    Tier {
+        #[arg(value_parser = clap::value_parser!(u8).range(1..=4))]
+        level: Option<u8>,
+    },
     /// Manage projects
     Project {
         #[command(subcommand)]
@@ -94,9 +118,19 @@ enum SessionCmd {
 #[tokio::main]
 async fn main() -> anyhow::Result<()> {
     let cli = Cli::parse();
-    let data_dir = std::env::var_os("ANVIL_DATA_DIR")
-        .map(std::path::PathBuf::from)
-        .unwrap_or_else(|| cli.data_dir.clone());
+    let data_dir = cli
+        .data_dir
+        .clone()
+        .or_else(|| std::env::var_os("ANVIL_DATA_DIR").map(std::path::PathBuf::from))
+        .unwrap_or_else(anvil_protocol::default_data_dir);
+    let daemon_url = cli
+        .daemon
+        .clone()
+        .or_else(|| std::env::var("ANVIL_DAEMON_URL").ok())
+        .unwrap_or_else(|| "http://127.0.0.1:7700".to_string());
+    let base = daemon_url.trim_end_matches('/').to_string();
+    // Before reading the token: a freshly started daemon creates it.
+    level1::ensure_daemon(&base, &data_dir).await?;
     let token = cli
         .token
         .clone()
@@ -109,7 +143,7 @@ async fn main() -> anyhow::Result<()> {
         headers.insert(reqwest::header::AUTHORIZATION, format!("Bearer {t}").parse()?);
     }
     let client = reqwest::Client::builder().default_headers(headers).build()?;
-    let result = run(cli, &client).await;
+    let result = run(cli, &client, &base).await;
     if let Err(e) = &result {
         let unauthorized = e
             .downcast_ref::<reqwest::Error>()
@@ -126,14 +160,14 @@ async fn main() -> anyhow::Result<()> {
     result
 }
 
-async fn run(cli: Cli, client: &reqwest::Client) -> anyhow::Result<()> {
-    let daemon_url = cli
-        .daemon
-        .or_else(|| std::env::var("ANVIL_DAEMON_URL").ok())
-        .unwrap_or_else(|| "http://127.0.0.1:7700".to_string());
-    let base = daemon_url.trim_end_matches('/');
-
+async fn run(cli: Cli, client: &reqwest::Client, base: &str) -> anyhow::Result<()> {
     match cli.command {
+        Commands::Ask { prompt, engine, new } => {
+            level1::ask(client, base, prompt.join(" "), engine, new).await?
+        }
+        Commands::Apply => level1::apply(client, base).await?,
+        Commands::Rewind => level1::rewind(client, base).await?,
+        Commands::Tier { level } => level1::tier(client, base, level).await?,
         Commands::Health => {
             let h: HealthResponse = client
                 .get(format!("{base}/v1/health"))

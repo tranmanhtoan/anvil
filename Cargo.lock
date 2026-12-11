@@ -108,10 +108,13 @@ version = "0.1.0"
 dependencies = [
  "anvil-protocol",
  "anyhow",
+ "chrono",
  "clap",
  "reqwest",
+ "serde",
  "serde_json",
  "tokio",
+ "windows-sys 0.59.0",
 ]
 
 [[package]]

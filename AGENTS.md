@@ -103,8 +103,11 @@ cargo test --workspace
 ### Running `anvild` & `anvil` Locally
 ```bash
 cargo run -p anvil-daemon -- --bind 127.0.0.1:7700 --data-dir .anvil-dev --adapters-dir adapters
-cargo run -p anvil-cli -- health
-cargo run -p anvil-cli -- adapters
+cargo run -p anvil-cli -- --data-dir .anvil-dev health
+cargo run -p anvil-cli -- --data-dir .anvil-dev adapters
+# Without --data-dir both default to the per-user app-data dir (%LOCALAPPDATA%\anvil, ...),
+# and `anvil` auto-starts a sibling `anvild` if none answers. The CLI reads the bearer token
+# from <data-dir>/daemon.token, so both must point at the same data dir.
 ```
 
 ---

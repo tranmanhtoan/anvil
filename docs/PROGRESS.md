@@ -10,7 +10,7 @@
 - **Repository:** `https://github.com/tranmanhtoan/anvil` (Private, branch `main`)
 - **Phase 1 MVP Progress:** **~50%** (M1, M2.1, M2.2, M2.3 done)
 - **Overall 100x Roadmap Progress:** **~8–10%**
-- **Verified Test Baseline:** `cargo test --workspace` → **49/49 passed, 0 failed, 0 warnings**
+- **Verified Test Baseline:** `cargo test --workspace` → **57/57 passed, 0 failed, 0 warnings**
 
 ---
 
@@ -25,8 +25,17 @@
 ---
 
 ## Exact Next Task to Pick Up
-1. **M2.3b remainder** (see `docs/PLAN.md` M2.3b): UX Level 1 (`anvil ask` / `apply` / `tier`), then the Rovo `http_sse` runner once its API is documented (waiting on the user / Atlassian docs).
-2. **M2.4 `core-spec`** (EARS/tasks parser + wave DAG scheduler).
+1. **M2.4 `core-spec`** (EARS/tasks parser + wave DAG scheduler).
+2. **M2.3b remainder:** Rovo `http_sse` runner once its API is documented (waiting on the user / Atlassian docs).
+
+M2.3b UX Level 1 notes:
+- `anvil ask "<prompt>" [--engine X] [--new]` → `POST /v1/ask`: resolves the git top-level of the CWD, registers it as a project on first use, continues the newest non-applied session (or creates one), sends the turn. Without `--engine`, it picks the first `ready` engine in the order claude-code, codex, kiro, antigravity (never mock). New sessions get autonomy from the tier (1 low, 2–3 medium, 4 high).
+- `anvil apply` → `POST /v1/sessions/{id}/apply`: `WorktreeManager::export_patch` (diff from the merge-base with the user's HEAD, untracked files via `git add -N`, no blobs written) then `apply_to_root` (`git apply`, working tree only, refuses if tracked files are dirty → 409) then `remove` (worktree + `anvil/<id>` branch + shadow store). Session becomes `done`; further turns/apply return 409. Verified live on Windows with `core.autocrlf=true`.
+- `anvil rewind` undoes one step (pre-turn snapshot) per call, using `GET /v1/current?root=` + the event log. `anvil tier [1-4]` ↔ `GET/POST /v1/settings` (`settings` table, first `PRAGMA user_version` migration in `core-store`).
+- CLI auto-starts a sibling `anvild` (`--adapters-dir <data_dir>/adapters`, log `<data_dir>/anvild.log`) when `/v1/health` does not answer on a loopback URL. Windows: `CREATE_NO_WINDOW | CREATE_NEW_PROCESS_GROUP` (not `DETACHED_PROCESS`, under which `kiro-cli acp` exits before `initialize`) and the CLI clears HANDLE_FLAG_INHERIT on its own stdio first, so the daemon does not hold the caller's pipes open.
+- Default data dir for both binaries is now `anvil_protocol::default_data_dir()` (`%LOCALAPPDATA%\anvil`, `~/Library/Application Support/anvil`, `$XDG_DATA_HOME/anvil`); `--data-dir` / `ANVIL_DATA_DIR` override. Built-in manifests are embedded; `--adapters-dir` overlays them.
+- Live check: real `kiro-cli` 2.19 completes `initialize` → `session/new` → `session/prompt` through Anvil; the prompt fails with "not signed in" until the user runs `kiro-cli login`.
+- Known gaps: a failed `ask --new` becomes the "current" session, so `apply` then targets it; non-git folders are rejected (blueprint wants an isolated copy); `anvil/<id>` branches of sessions that are never applied stay in the user's repo (blueprint: switch `allocate` to `--detach`); help is not filtered by tier yet.
 
 M2.3b preflight notes:
 - `GET /v1/preflight` returns phase 1 (PATH lookup with PATHEXT on Windows, config-file existence only, `GET /v1/models` on ports 11434/1234/1337/8000/8080 with a 150 ms timeout) and pushes phase 2 (healthchecks) as an AG-UI `PREFLIGHT_UPDATED` frame. `?wait=true` returns phase 2 directly; `?root=` enables `./` project config checks. `anvil doctor` prints it.
@@ -60,6 +69,7 @@ M2.1 notes for the next agent:
 
 ---
 ## Verified Milestone Log
+- **M2.3b UX Level 1 (2026-12-11):** `anvil ask/apply/rewind/tier`, `/v1/ask`, `/v1/current`, `/v1/sessions/{id}/apply`, `/v1/settings`, daemon auto-start, app-data default dir, embedded manifests, store migrations; +8 tests (57 total).
 - **M2.3b preflight (2026-12-10):** 2-phase `PreflightScanner`, `GET /v1/preflight`, `anvil doctor`, native-first WSL fallback; +3 tests (49 total). Live run on the Windows box: antigravity + kiro `ready`, ~0.6 s.
 - **M2.3b security (2026-12-10):** strict CORS + `daemon.token` bearer auth in `anvild`, token-aware CLI; +4 tests (46 total, includes the Rovo manifest test from the uncommitted `HttpSse` work).
 - **M2.3 complete (2026-12-10):** Codex app-server runner + shared `rpc.rs` (ACP rewritten on it); +5 tests (42 total).
