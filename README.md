@@ -2,7 +2,7 @@
 
 **Open-source, local-first multi-agent coding workspace & orchestrator (MIT License, Zero-Telemetry).**
 
-Anvil decouples a lightweight **Pure Rust Core Daemon (`anvild`)** from thin clients (**CLI `anvil`**, **Web UI**, **Tauri v2 Desktop**) to unify **Built-in Local LLMs (Ollama / LM Studio / vLLM / oMLX)**, **AWS Kiro (ACP v3)**, **Google Antigravity (`agy acp`)**, **OpenAI Codex (`app-server`)**, and **Anthropic Claude Code** under one deterministic control plane.
+Anvil decouples a lightweight **Pure Rust Core Daemon (`anvild`)** from thin clients (**CLI `anvil`**, **Web UI**, **Tauri v2 Desktop**) to unify **Built-in Local LLMs (Ollama / LM Studio / vLLM / oMLX)**, **AWS Kiro (ACP v3)**, **Google Antigravity (`agy acp`)**, **OpenAI Codex (`app-server`)**, **Anthropic Claude Code**, and **Atlassian Rovo Dev (Jira, `acli rovodev serve`)** under one deterministic control plane.
 
 ## Documentation & Agent Onboarding
 > **Using an AI coding agent on this repo?** Point it to [`AGENTS.md`](./AGENTS.md) (or [`CLAUDE.md`](./CLAUDE.md)).
@@ -12,6 +12,7 @@ Anvil decouples a lightweight **Pure Rust Core Daemon (`anvild`)** from thin cli
 - **[`docs/PLAN.md`](./docs/PLAN.md)** — Detailed phased roadmap (Phase 1 M1–M4 through Phase 4 100x Software Factory).
 - **[`docs/architecture.md`](./docs/architecture.md)** — Locked ADRs, 4-plane system architecture, Local Harness & OS Sandbox specs.
 - **[`docs/adapter-spec.md`](./docs/adapter-spec.md)** — Declarative `*.adapter.toml` v1 plugin contract.
+- **[`docs/harness-survey-and-product-blueprint.md`](./docs/harness-survey-and-product-blueprint.md)** — 31-harness competitive survey, lightweight & zero-config design, and 4-tier progressive UX blueprint.
 - **[`.kiro/specs/phase1-core/`](./.kiro/specs/phase1-core/)** — Dogfooded Kiro EARS requirements, correctness properties, and Wave Task DAG.
 
 ## Core Design Principles

@@ -19,6 +19,7 @@ pub enum TransportKind {
     NativeRpc,
     AcpStdio,
     NdjsonStdio,
+    HttpSse,
     BuiltinLocal,
     Mock,
 }
@@ -27,7 +28,7 @@ impl TransportKind {
     pub fn requires_binary(self) -> bool {
         matches!(
             self,
-            Self::NativeRpc | Self::AcpStdio | Self::NdjsonStdio
+            Self::NativeRpc | Self::AcpStdio | Self::NdjsonStdio | Self::HttpSse
         )
     }
 }
@@ -162,5 +163,33 @@ transport = "acp_stdio"
 "#;
         let err = AdapterManifest::from_toml_str(raw).unwrap_err();
         assert!(matches!(err, ManifestError::MissingBinary(TransportKind::AcpStdio)));
+    }
+
+    #[test]
+    fn parses_rovo_http_sse_manifest() {
+        let raw = r#"
+schema_version = 1
+id = "rovo"
+display_name = "Atlassian Rovo Dev (Jira)"
+transport = "http_sse"
+
+[binary]
+command = "acli"
+args = ["rovodev", "serve"]
+windows_prefer_wsl = false
+
+[auth]
+mode = "native_cli_or_env"
+env_keys = ["ATLASSIAN_API_TOKEN", "ATLASSIAN_EMAIL"]
+
+[capabilities]
+supports_mcp_injection = true
+supports_steering = true
+"#;
+        let m = AdapterManifest::from_toml_str(raw).expect("valid rovo manifest");
+        assert_eq!(m.id, "rovo");
+        assert_eq!(m.transport, TransportKind::HttpSse);
+        assert!(m.capabilities.supports_mcp_injection);
+        assert!(m.capabilities.supports_steering);
     }
 }

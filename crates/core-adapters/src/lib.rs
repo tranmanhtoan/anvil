@@ -87,6 +87,7 @@ const BUILTIN_MANIFESTS: &[(&str, &str)] = &[
     ("kiro", include_str!("../../../adapters/kiro.adapter.toml")),
     ("local", include_str!("../../../adapters/local.adapter.toml")),
     ("mock", include_str!("../../../adapters/mock.adapter.toml")),
+    ("rovo", include_str!("../../../adapters/rovo.adapter.toml")),
 ];
 
 impl AdapterRegistry {
@@ -266,11 +267,12 @@ mod tests {
     fn loads_all_workspace_adapter_manifests() {
         let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../adapters");
         let reg = AdapterRegistry::load_dir(&dir).expect("load adapters");
-        assert!(reg.len() >= 6, "expected 6 built-in manifests, got {}", reg.len());
+        assert!(reg.len() >= 7, "expected 7 built-in manifests, got {}", reg.len());
         assert!(reg.get("kiro").is_some());
         assert!(reg.get("antigravity").is_some());
         assert!(reg.get("codex").is_some());
         assert!(reg.get("claude-code").is_some());
+        assert!(reg.get("rovo").is_some());
         assert!(reg.get("local").is_some());
         assert!(reg.get("mock").is_some());
     }

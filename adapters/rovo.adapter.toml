@@ -1,0 +1,25 @@
+schema_version = 1
+id = "rovo"
+display_name = "Atlassian Rovo Dev (Jira)"
+transport = "http_sse"
+
+[binary]
+command = "acli"
+args = ["rovodev", "serve"]
+windows_prefer_wsl = false
+install_hint = "https://developer.atlassian.com/cloud/acli/"
+
+[auth]
+mode = "native_cli_or_env"
+env_keys = ["ATLASSIAN_API_TOKEN", "ATLASSIAN_EMAIL"]
+
+[capabilities]
+supports_acp_fs = false
+supports_acp_terminal = false
+supports_mcp_injection = true
+supports_native_fork = false
+supports_steering = true
+
+[healthcheck]
+command = ["acli", "rovodev", "--version"]
+timeout_ms = 3000
