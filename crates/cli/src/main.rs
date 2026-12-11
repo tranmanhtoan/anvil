@@ -6,6 +6,7 @@ use anvil_protocol::{
 use clap::{Parser, Subcommand};
 
 mod level1;
+mod spec;
 
 #[derive(Debug, Parser)]
 #[command(name = "anvil", about = "Anvil CLI — Thin Client for anvild")]
@@ -54,6 +55,11 @@ enum Commands {
         #[arg(value_parser = clap::value_parser!(u8).range(1..=4))]
         level: Option<u8>,
     },
+    /// Work with `.kiro/specs/` task DAGs in this folder
+    Spec {
+        #[command(subcommand)]
+        action: SpecCmd,
+    },
     /// Manage projects
     Project {
         #[command(subcommand)]
@@ -66,6 +72,24 @@ enum Commands {
     },
 }
 
+#[derive(Debug, Subcommand)]
+enum SpecCmd {
+    /// Show every spec task, its wave and its state
+    List,
+    /// Run the ready tasks of a spec in parallel, one sandbox session each
+    Run {
+        /// Spec folder name under .kiro/specs/
+        spec: String,
+        /// Engine that runs the tasks (see `anvil adapters`)
+        #[arg(long)]
+        engine: String,
+        /// Keep going wave after wave until the spec is finished or a task fails
+        #[arg(long)]
+        all: bool,
+        #[arg(long, default_value = "medium")]
+        autonomy: String,
+    },
+}
 #[derive(Debug, Subcommand)]
 enum ProjectCmd {
     Add {
@@ -168,6 +192,7 @@ async fn run(cli: Cli, client: &reqwest::Client, base: &str) -> anyhow::Result<(
         Commands::Apply => level1::apply(client, base).await?,
         Commands::Rewind => level1::rewind(client, base).await?,
         Commands::Tier { level } => level1::tier(client, base, level).await?,
+        Commands::Spec { action } => spec::run(client, base, action).await?,
         Commands::Health => {
             let h: HealthResponse = client
                 .get(format!("{base}/v1/health"))

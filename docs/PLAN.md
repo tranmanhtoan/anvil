@@ -19,7 +19,7 @@
 
 ---
 
-### Milestone 2: Host Broker, OS Sandbox, Kiro Spec DAG & 4 Live External Adapters — **[IN PROGRESS — M2.1, M2.2, M2.3 done; M2.4 next]**
+### Milestone 2: Host Broker, OS Sandbox, Kiro Spec DAG & 4 Live External Adapters — **[M2.1–M2.4 done; Rovo `http_sse` runner pending]**
 
 #### M2.1 — `crates/core-broker`: Security Choke Point, Hook Bus & Approval Inbox — **[DONE]**
 - [x] Add `crates/core-broker` to workspace `Cargo.toml`.
@@ -54,12 +54,12 @@
 - [ ] `http_sse` runner (`crates/core-adapters/src/http_sse.rs`) for Atlassian Rovo Dev (`acli rovodev serve`).
 - [x] `PreflightScanner` 2-phase (`probe.rs`): phase 1 no-subprocess scan (PATH, config files, local LLM ports), phase 2 background `health::check_all`; `GET /v1/preflight`; `anvil doctor`. *(Blueprint §5.2 groups A–C. D `ContextImporter` and E stack/LSP detection not done.)*
 - [x] UX Level 1 CLI: `anvil ask`, `anvil apply` (+ `POST /v1/sessions/{id}/apply`, `WorktreeManager::remove`), `anvil rewind`, `anvil tier <1|2|3|4>`; CLI auto-starts `anvild`; default data dir = per-user app-data; built-in manifests embedded (`include_str!`); `settings` table via `PRAGMA user_version` migrations.
-#### M2.4 — `crates/core-spec`: Kiro `.kiro/specs/` Parser & Wave DAG Runner
-- [ ] Add `crates/core-spec` to workspace `Cargo.toml`.
-- [ ] Parse `.kiro/specs/<feature>/` (`requirements.md` EARS clauses `WHEN ... THE SYSTEM SHALL ...`, `design.md`, and `tasks.md` checkboxes + dependency annotations `depends_on: [1.1, 1.2]`) into a validated DAG (detect cycles!).
-- [ ] Implement **Wave Scheduler** in `anvild` (`POST /v1/specs/scan`, `GET /v1/specs`, `POST /v1/specs/{id}/run-wave`): dispatches independent tasks in parallel across isolated worktrees to any assigned engine (`local`, `kiro`, `antigravity`, `claude-code`, `codex`, `mock`), blocks dependent waves until upstream tasks complete.
-- [ ] Add `anvil spec list` and `anvil spec run` commands in `crates/cli`.
-- [ ] **DoD Tests:** Run a 3-task diamond DAG (Wave 1: 2 parallel tasks → Wave 2: 1 dependent task) using `MockReplayAdapter` and verify parallel execution + dependency ordering + clean SQLite persistence.
+#### M2.4 — `crates/core-spec`: Kiro `.kiro/specs/` Parser & Wave DAG Runner — **[DONE]**
+- [x] Add `crates/core-spec` to workspace `Cargo.toml`.
+- [x] Parse `.kiro/specs/<feature>/` (`requirements.md` EARS clauses `WHEN ... THE SYSTEM SHALL ...`, `design.md`, and `tasks.md` checkboxes + dependency annotations `depends_on: [1.1, 1.2]`) into a validated DAG (detect cycles!).
+- [x] Implement **Wave Scheduler** in `anvild` (`POST /v1/specs/scan`, `GET /v1/specs`, `POST /v1/specs/{id}/run-wave`): dispatches independent tasks in parallel across isolated worktrees to any assigned engine (`local`, `kiro`, `antigravity`, `claude-code`, `codex`, `mock`), blocks dependent waves until upstream tasks complete.
+- [x] Add `anvil spec list` and `anvil spec run` commands in `crates/cli`.
+- [x] **DoD Tests:** Run a 3-task diamond DAG (Wave 1: 2 parallel tasks → Wave 2: 1 dependent task) using `MockReplayAdapter` and verify parallel execution + dependency ordering + clean SQLite persistence.
 
 ---
 

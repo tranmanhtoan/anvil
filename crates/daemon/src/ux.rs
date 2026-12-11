@@ -73,6 +73,19 @@ fn find_project(state: &AppState, root: &Path) -> Result<Option<Project>, ApiErr
         .find(|p| same_dir(Path::new(&p.root_path), root)))
 }
 
+/// The project for the git top-level of `root_path`, registered on first use.
+pub(crate) async fn project_for_root(state: &AppState, root_path: &str) -> Result<Project, ApiError> {
+    let root = git_toplevel(Path::new(root_path)).await?;
+    if let Some(p) = find_project(state, &root)? {
+        return Ok(p);
+    }
+    let name = root
+        .file_name()
+        .map(|n| n.to_string_lossy().into_owned())
+        .unwrap_or_else(|| "project".into());
+    Ok(state.store.create_project(name, root.to_string_lossy(), "main")?)
+}
+
 /// Newest session of the project that has not been applied (sessions are listed newest first).
 fn current_session(
     state: &AppState,
@@ -90,19 +103,7 @@ pub(crate) async fn ask(
     State(state): State<AppState>,
     Json(req): Json<AskRequest>,
 ) -> Result<Json<AskResponse>, ApiError> {
-    let root = git_toplevel(Path::new(&req.root_path)).await?;
-    let project = match find_project(&state, &root)? {
-        Some(p) => p,
-        None => {
-            let name = root
-                .file_name()
-                .map(|n| n.to_string_lossy().into_owned())
-                .unwrap_or_else(|| "project".into());
-            state
-                .store
-                .create_project(name, root.to_string_lossy(), "main")?
-        }
-    };
+    let project = project_for_root(&state, &req.root_path).await?;
     let existing = if req.new_session {
         None
     } else {

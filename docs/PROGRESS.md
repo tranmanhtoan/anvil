@@ -6,11 +6,11 @@
 ---
 
 ## Current Snapshot
-- **Last Updated:** 2026-12-10
+- **Last Updated:** 2026-12-11
 - **Repository:** `https://github.com/tranmanhtoan/anvil` (Private, branch `main`)
-- **Phase 1 MVP Progress:** **~50%** (M1, M2.1, M2.2, M2.3 done)
+- **Phase 1 MVP Progress:** **~60%** (M1, M2.1–M2.4 done)
 - **Overall 100x Roadmap Progress:** **~8–10%**
-- **Verified Test Baseline:** `cargo test --workspace` → **57/57 passed, 0 failed, 0 warnings**
+- **Verified Test Baseline:** `cargo test --workspace` → **69/69 passed, 0 failed, 0 warnings, `cargo clippy --workspace --all-targets` clean** (macOS, Rust 1.100.1)
 
 ---
 
@@ -18,15 +18,22 @@
 | Milestone | Status | Completion | Key Artifacts |
 | :--- | :--- | :---: | :--- |
 | **M1:** Daemon Spine, SQLite Store, Worktree Shadow-Git, Adapters & Mock | **DONE** | 100% | `core-protocol`, `core-store`, `core-worktree`, `core-adapters`, `daemon`, `cli`, `adapters/*.adapter.toml` |
-| **M2:** Host Broker, OS Sandbox, Kiro Spec DAG & 4 Live CLI Adapters | **IN PROGRESS** | 75% (M2.1, M2.2, M2.3 done; M2.4 left) | `core-broker` ✅, `core-sandbox` ✅, `core-spec`, ACP/RPC/NDJSON runners ✅ |
+| **M2:** Host Broker, OS Sandbox, Kiro Spec DAG & 4 Live CLI Adapters | **IN PROGRESS** | 90% (M2.1–M2.4 done; Rovo runner left) | `core-broker` ✅, `core-sandbox` ✅, `core-spec` ✅, ACP/RPC/NDJSON runners ✅ |
 | **M3:** Built-In Rust Local Harness (Layer A) & Tree-sitter Context | **NOT STARTED** | 0% | `core-context`, `local-harness` |
 | **M4:** Spec & Mission Control UI (React 19 Web + Tauri v2 Desktop) | **NOT STARTED** | 0% | `apps/desktop` |
 
 ---
 
 ## Exact Next Task to Pick Up
-1. **M2.4 `core-spec`** (EARS/tasks parser + wave DAG scheduler).
+1. **M3.1 `core-context`** (Tree-sitter repo map + tool-output trimmer) and **M3.2 `local-harness`**; or
 2. **M2.3b remainder:** Rovo `http_sse` runner once its API is documented (waiting on the user / Atlassian docs).
+3. Known M2.4 gap to close first if specs matter: upstream task changes are not merged into a dependent task's worktree (see notes).
+
+M2.4 `core-spec` notes:
+- `anvil-spec`: `parse_tasks` (checkbox lines with an id: backticked `` `3.2` ``, bare `3.2`, or Kiro `2.`; `depends_on: [a, b]` or `[depends_on: a, b]` on the task line, and the same on a `#` heading applies to every task under it, never to the task itself), `waves` (layering; rejects duplicate ids, unknown deps, cycles), `ready`, `parse_requirements` (EARS `**REQ-x:**` clauses, `well_formed` flag), `scan(project_root)` → `ScanReport { specs, issues }`. A checkbox line without an id is a parse error naming the line.
+- Daemon (`crates/daemon/src/specs.rs`): `POST /v1/specs/scan` (reads `.kiro/specs/`, writes one `spec_waves` row per task), `GET /v1/specs` (read-only), `POST /v1/specs/{id}/run-wave` (body: `project_id` or `root_path`, `engine_id`, `autonomy_tier` default medium, `all`). A ticked `[x]` checkbox counts as `done` unless the row is running/verifying. Ready tasks get one session each: sessions are created one by one (concurrent `git worktree add` on one repo is not safe), turns run in parallel. A failed task becomes `blocked` and is retried by the next call; `all` stops after a round with a failure. A second concurrent `run-wave` on the same spec gets 409. Task prompt = task title + one context line pointing at the spec folder.
+- CLI: `anvil spec list`, `anvil spec run <spec> --engine <id> [--all] [--autonomy medium]` (uses the current folder's git top-level; `--engine` is required, no default).
+- Known gaps: a dependent task's worktree starts from the user's HEAD and does not include upstream task changes (merge/"Refinery" is Phase 3); a daemon crash leaves rows `running`, the next `run-wave` re-runs them; no AG-UI frames for wave progress yet; `design.md` is only checked for existence; the real engines (kiro/claude/codex) were not run against `run-wave`.
 
 M2.3b UX Level 1 notes:
 - `anvil ask "<prompt>" [--engine X] [--new]` → `POST /v1/ask`: resolves the git top-level of the CWD, registers it as a project on first use, continues the newest non-applied session (or creates one), sends the turn. Without `--engine`, it picks the first `ready` engine in the order claude-code, codex, kiro, antigravity (never mock). New sessions get autonomy from the tier (1 low, 2–3 medium, 4 high).
@@ -69,6 +76,7 @@ M2.1 notes for the next agent:
 
 ---
 ## Verified Milestone Log
+- **M2.4 `core-spec` (2026-12-11):** new crate `anvil-spec`, `/v1/specs` scan/list/run-wave, `anvil spec list|run`, 3-task diamond E2E on `MockReplayAdapter` (wave order, separate sessions, persisted rows); +12 tests (69 total). First run on the macOS box: installed Rust via rustup; baseline was 57/57.
 - **M2.3b UX Level 1 (2026-12-11):** `anvil ask/apply/rewind/tier`, `/v1/ask`, `/v1/current`, `/v1/sessions/{id}/apply`, `/v1/settings`, daemon auto-start, app-data default dir, embedded manifests, store migrations; +8 tests (57 total).
 - **M2.3b preflight (2026-12-10):** 2-phase `PreflightScanner`, `GET /v1/preflight`, `anvil doctor`, native-first WSL fallback; +3 tests (49 total). Live run on the Windows box: antigravity + kiro `ready`, ~0.6 s.
 - **M2.3b security (2026-12-10):** strict CORS + `daemon.token` bearer auth in `anvild`, token-aware CLI; +4 tests (46 total, includes the Rovo manifest test from the uncommitted `HttpSse` work).
@@ -93,5 +101,6 @@ M2.1 notes for the next agent:
   - On corporate network requiring proxy: set `$env:HTTP_PROXY="http://10.30.1.200:8888"` and `$env:HTTPS_PROXY="http://10.30.1.200:8888"` before `git push`/`git pull`/`cargo fetch`.
   - *Note for Milestone 4 (Tauri v2 `.exe` packaging):* Visual Studio 2022 C++ Build Tools (MSVC) will be needed on Windows for Tauri native packaging; the React 19 Web UI (`localhost`) runs immediately without MSVC.
 - **macOS Dev Box (`~/dev/anvil`):**
+  - Rust installed with rustup (`~/.cargo/bin`, not on the default PATH of non-login shells: `export PATH="$HOME/.cargo/bin:$PATH"`).
   - Clone: `git clone https://github.com/tranmanhtoan/anvil.git ~/dev/anvil && cd ~/dev/anvil && cargo test --workspace`.
   - Native Seatbelt (`sandbox-exec`), APFS CoW, and `oMLX`/Ollama work out of the box.

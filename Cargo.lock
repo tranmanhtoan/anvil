@@ -124,6 +124,7 @@ dependencies = [
  "anvil-adapters",
  "anvil-broker",
  "anvil-protocol",
+ "anvil-spec",
  "anvil-store",
  "anvil-worktree",
  "anyhow",
@@ -163,6 +164,15 @@ dependencies = [
  "thiserror",
  "tokio",
  "windows-sys 0.59.0",
+]
+
+[[package]]
+name = "anvil-spec"
+version = "0.1.0"
+dependencies = [
+ "serde",
+ "tempfile",
+ "thiserror",
 ]
 
 [[package]]

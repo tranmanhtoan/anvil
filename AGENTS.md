@@ -68,11 +68,12 @@ anvil/
     ├── core-worktree/              # Out-of-tree Git worktrees & Shadow-Git Time-Machine
     ├── core-adapters/              # adapter.toml loader, transport traits, MockReplayAdapter
     ├── daemon/                     # `anvild` Axum HTTP + AG-UI SSE server
+    ├── core-broker/ core-sandbox/  # Hook Bus / autonomy gate, OS sandbox
+    ├── core-spec/                  # .kiro/specs/ parser, wave DAG (used by anvild)
     └── cli/                        # `anvil` thin CLI client
     # Planned in M2-M4:
     # ├── core-broker/              # Hook Bus (exit-2), Autonomy, MCP Gateway, Keyring
     # ├── core-sandbox/             # OS Sandbox (Seatbelt, bwrap+Landlock, WSL2/JobObject)
-    # ├── core-spec/                # .kiro/specs/ EARS parser & Wave DAG scheduler
     # ├── core-context/             # Tree-sitter PageRank AST map & output trimmer
     # ├── local-harness/            # Built-in Rust Local LLM agent loop (Hashline + KV)
     # └── ../apps/desktop/          # Tauri v2 + React 19 + Tailwind 4 + Zustand UI

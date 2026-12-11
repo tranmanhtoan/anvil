@@ -28,6 +28,7 @@ use serde_json::json;
 use tokio::sync::broadcast;
 use tokio_stream::wrappers::BroadcastStream;
 pub mod auth;
+mod specs;
 mod ux;
 
 #[derive(Clone)]
@@ -41,6 +42,8 @@ pub struct AppState {
     pub adapters: Arc<AdapterRegistry>,
     pub events_tx: broadcast::Sender<AgUiFrame>,
     pub broker: Arc<Broker>,
+    /// `<project_id>:<spec_id>` of every spec whose wave is running right now.
+    spec_runs: Arc<std::sync::Mutex<std::collections::HashSet<String>>>,
 }
 
 impl AppState {
@@ -67,6 +70,7 @@ impl AppState {
             adapters,
             events_tx,
             broker,
+            spec_runs: Arc::default(),
         })
     }
 
@@ -143,6 +147,20 @@ impl From<AdapterError> for ApiError {
     }
 }
 
+impl ApiError {
+    pub fn message(&self) -> &str {
+        match self {
+            Self::BadRequest(m)
+            | Self::NotFound(m)
+            | Self::NotImplemented(m)
+            | Self::BudgetExceeded(m)
+            | Self::TooManyRequests(m)
+            | Self::Conflict(m)
+            | Self::Internal(m) => m,
+        }
+    }
+}
+
 impl IntoResponse for ApiError {
     fn into_response(self) -> Response {
         let (status, msg) = match self {
@@ -176,6 +194,9 @@ pub fn build_router(state: AppState) -> Router {
         .route("/v1/sessions/{id}/fork", post(fork_session))
         .route("/v1/sessions/{id}/apply", post(ux::apply_session))
         .route("/v1/settings", get(ux::get_settings).post(ux::update_settings))
+        .route("/v1/specs", get(specs::list_specs))
+        .route("/v1/specs/scan", post(specs::scan_specs))
+        .route("/v1/specs/{id}/run-wave", post(specs::run_wave))
         .route("/v1/ask", post(ux::ask))
         .route("/v1/current", get(ux::current))
         .layer(axum::middleware::from_fn_with_state(state.clone(), auth::require_token))
@@ -969,6 +990,91 @@ mod tests {
         let again = client.post(&url).json(&ResolveApprovalRequest { approve: false, note: None }).send().await.unwrap();
         assert_eq!(again.status(), StatusCode::CONFLICT);
         let missing = client.post(format!("{base}/v1/approvals/nope/resolve")).json(&ResolveApprovalRequest { approve: true, note: None }).send().await.unwrap();
+        assert_eq!(missing.status(), StatusCode::NOT_FOUND);
+    }
+
+    #[tokio::test]
+    async fn spec_diamond_runs_in_waves_with_dependency_order() {
+        use anvil_protocol::{RunWaveRequest, SpecProjectRef, SpecWaveState, SpecsResponse};
+        let repo = tempfile::tempdir().unwrap();
+        let data = tempfile::tempdir().unwrap();
+        init_git_repo(repo.path());
+        let tasks = "# Diamond\n- [ ] `1` write:a.txt:A\n- [ ] `2` write:b.txt:B\n- [ ] `3` write:c.txt:C depends_on: [1, 2]\n";
+        for feature in ["stepwise", "auto"] {
+            let dir = repo.path().join(".kiro/specs").join(feature);
+            std::fs::create_dir_all(&dir).unwrap();
+            std::fs::write(dir.join("tasks.md"), tasks).unwrap();
+        }
+        for args in [vec!["add", "."], vec!["commit", "-m", "specs"]] {
+            assert!(Command::new("git").current_dir(repo.path()).args(&args).output().unwrap().status.success());
+        }
+        let adapters_dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../adapters");
+        let state = AppState::new(data.path(), &adapters_dir).expect("app state");
+        let store = state.store.clone();
+        let token = state.token.clone();
+        let app = build_router(state);
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let base = format!("http://{}", listener.local_addr().unwrap());
+        tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
+        let client = authed_client(&token);
+        let project = SpecProjectRef { project_id: None, root_path: Some(repo.path().to_string_lossy().into()) };
+
+        let scanned: SpecsResponse = client.post(format!("{base}/v1/specs/scan")).json(&project)
+            .send().await.unwrap().json().await.unwrap();
+        assert!(scanned.issues.is_empty());
+        let spec = scanned.specs.iter().find(|s| s.id == "stepwise").unwrap();
+        assert_eq!(spec.wave_count, 2);
+        let waves: Vec<_> = spec.tasks.iter().map(|t| (t.key.as_str(), t.wave, t.state)).collect();
+        assert_eq!(waves, [("1", 0, SpecWaveState::Pending), ("2", 0, SpecWaveState::Pending), ("3", 1, SpecWaveState::Pending)]);
+        let run = |id: &str, all: bool| {
+            let req = RunWaveRequest { project: SpecProjectRef { project_id: Some(scanned.project_id.clone()), root_path: None }, engine_id: "mock".into(), autonomy_tier: anvil_protocol::AutonomyTier::Medium, all };
+            let url = format!("{base}/v1/specs/{id}/run-wave");
+            let client = client.clone();
+            async move { client.post(url).json(&req).send().await.unwrap() }
+        };
+
+        // Wave 1: the two independent tasks run in separate sessions; the dependent one waits.
+        let first: anvil_protocol::RunWaveResponse = run("stepwise", false).await.json().await.unwrap();
+        let keys: Vec<_> = first.runs.iter().map(|r| r.key.as_str()).collect();
+        assert_eq!(keys, ["1", "2"]);
+        assert!(first.runs.iter().all(|r| r.round == 1 && r.state == SpecWaveState::Done && r.error.is_none()));
+        assert_ne!(first.runs[0].session_id, first.runs[1].session_id);
+        assert_eq!(first.remaining, 1);
+        let listed: SpecsResponse = client.get(format!("{base}/v1/specs")).query(&[("project_id", scanned.project_id.as_str())])
+            .send().await.unwrap().json().await.unwrap();
+        let state_of = |k: &str| listed.specs.iter().find(|s| s.id == "stepwise").unwrap().tasks.iter().find(|t| t.key == k).unwrap().state;
+        assert_eq!((state_of("1"), state_of("2"), state_of("3")), (SpecWaveState::Done, SpecWaveState::Done, SpecWaveState::Pending));
+
+        // Wave 2 starts only after both upstream tasks finished.
+        let second: anvil_protocol::RunWaveResponse = run("stepwise", false).await.json().await.unwrap();
+        assert_eq!(second.runs.len(), 1);
+        assert_eq!(second.runs[0].key, "3");
+        assert_eq!(second.remaining, 0);
+        let upstream_done = first.runs.iter().map(|r| r.finished_at).max().unwrap();
+        assert!(second.runs[0].started_at >= upstream_done);
+        let again: anvil_protocol::RunWaveResponse = run("stepwise", false).await.json().await.unwrap();
+        assert!(again.runs.is_empty());
+
+        // `all` walks both waves in one call.
+        let auto: anvil_protocol::RunWaveResponse = run("auto", true).await.json().await.unwrap();
+        let rounds: Vec<_> = auto.runs.iter().map(|r| (r.key.as_str(), r.round)).collect();
+        assert_eq!(rounds, [("1", 1), ("2", 1), ("3", 2)]);
+        assert_eq!(auto.remaining, 0);
+
+        // Persisted rows: every task has a session and the diamond's dependencies.
+        let rows = store.list_spec_waves(&scanned.project_id).unwrap();
+        assert_eq!(rows.len(), 6);
+        assert!(rows.iter().all(|r| r.state == SpecWaveState::Done && r.session_id.is_some() && r.assigned_engine.as_deref() == Some("mock")));
+        let third = rows.iter().find(|r| r.spec_path.ends_with("auto") && r.task_key == "3").unwrap();
+        assert_eq!(third.depends_on, vec!["1", "2"]);
+        // The task's file landed only in its own worktree, never in the user's repo.
+        let sessions = store.list_sessions(Some(&scanned.project_id)).unwrap();
+        assert_eq!(sessions.len(), 6);
+        assert!(sessions.iter().any(|s| Path::new(&s.worktree_path).join("a.txt").exists()));
+        assert!(!repo.path().join("a.txt").exists());
+
+        // Unknown spec and unknown engine.
+        let missing = run("nope", false).await;
         assert_eq!(missing.status(), StatusCode::NOT_FOUND);
     }
 }
