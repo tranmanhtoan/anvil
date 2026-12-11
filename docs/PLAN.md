@@ -63,13 +63,13 @@
 
 ---
 
-### Milestone 3: Built-In Rust Local Harness — Layer A (`crates/local-harness` + `crates/core-context`) — **[0%]**
+### Milestone 3: Built-In Rust Local Harness — Layer A (`crates/local-harness` + `crates/core-context`) — **[M3.1 done; M3.2 next]**
 
-#### M3.1 — `crates/core-context`: Tree-sitter AST PageRank Repo Map & Output Trimmer
-- [ ] Add `crates/core-context` with `tree-sitter` grammars (Rust, TypeScript/JS, Python, Go).
-- [ ] Extract top-level definitions (functions, structs, traits, classes, exports) & cross-file identifier references → run Personalized PageRank biased toward active/changed files → render deterministic ~1,000-token structural Repo Map.
-- [ ] Implement RTK-style **Tool-Output Trimmer** (deduplicates repeated compiler/test stack frames and caps huge grep/diff outputs before appending to history).
-- [ ] **DoD Tests:** Run repo-map generator on Anvil's own workspace (`D:\VIBERCODE\anvil`) and verify deterministic byte-identical output across repeated runs within the token budget.
+#### M3.1 — `crates/core-context`: Tree-sitter AST PageRank Repo Map & Output Trimmer — **[DONE]**
+- [x] Add `crates/core-context` with `tree-sitter` grammars (Rust, TypeScript/JS, Python, Go).
+- [x] Extract top-level definitions (functions, structs, traits, classes, exports) & cross-file identifier references → run Personalized PageRank biased toward active/changed files → render deterministic ~1,000-token structural Repo Map.
+- [x] Implement RTK-style **Tool-Output Trimmer** (deduplicates repeated compiler/test stack frames and caps huge grep/diff outputs before appending to history).
+- [x] **DoD Tests:** Run repo-map generator on Anvil's own workspace (`D:\VIBERCODE\anvil`) and verify deterministic byte-identical output across repeated runs within the token budget.
 
 #### M3.2 — `crates/local-harness`: Hashline Edit, Byte-0 KV Stabilizer & Wire Clients
 - [ ] Add `crates/local-harness` implementing `EngineAdapter` for `transport = "builtin_local"`.

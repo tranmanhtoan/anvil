@@ -16,7 +16,7 @@
 ## Wave 3 — Live Adapters, Specs & Local Harness (Milestones 2B & 3 — Parallelizable) [depends_on: 2.1, 2.2]
 - [x] `3.1` Implement live ACP Stdio (`kiro`, `antigravity`), Native RPC (`codex`), and NDJSON (`claude-code`) runners in `crates/core-adapters`
 - [x] `3.2` Implement `crates/core-spec` (`.kiro/specs/` EARS parser + Wave DAG scheduler)
-- [ ] `3.3` Implement `crates/core-context` (Tree-sitter AST PageRank Repo Map + RTK tool-output trimmer)
+- [x] `3.3` Implement `crates/core-context` (Tree-sitter AST PageRank Repo Map + RTK tool-output trimmer)
 - [ ] `3.4` Implement `crates/local-harness` (Hashline edit, Byte-0 KV-Prefix Stabilizer, Ollama/LM Studio/vLLM/oMLX dual wire client, Prose-Stall Auto-Nudge)
 
 ## Wave 4 — Spec & Mission Control UI (Milestone 4) [depends_on: 3.1, 3.2, 3.4]

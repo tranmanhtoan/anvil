@@ -6,6 +6,7 @@ members = [
     "crates/core-worktree",
     "crates/core-adapters",
     "crates/core-broker",
+    "crates/core-context",
     "crates/core-sandbox",
     "crates/core-spec",
     "crates/daemon",
