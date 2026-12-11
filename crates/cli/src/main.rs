@@ -1,6 +1,6 @@
 use anvil_protocol::{
     AdaptersResponse, AutonomyTier, CreateProjectRequest, CreateSessionRequest,
-    ForkSessionRequest, ForkSessionResponse, HealthResponse, Project, RewindRequest,
+    ForkSessionRequest, ForkSessionResponse, HealthResponse, PreflightReport, Project, RewindRequest,
     RewindResponse, SendTurnRequest, SendTurnResponse, Session, SessionEvent,
 };
 use clap::{Parser, Subcommand};
@@ -28,6 +28,8 @@ enum Commands {
     Health,
     /// List registered *.adapter.toml engines
     Adapters,
+    /// Scan installed engines, config files, tools and local LLM servers
+    Doctor,
     /// Manage projects
     Project {
         #[command(subcommand)]
@@ -155,6 +157,34 @@ async fn run(cli: Cli, client: &reqwest::Client) -> anyhow::Result<()> {
                     "{:<14} | {:<14?} | {}",
                     a.id, a.transport, a.display_name
                 );
+            }
+        }
+        Commands::Doctor => {
+            let root = std::env::current_dir()?.to_string_lossy().into_owned();
+            let r: PreflightReport = client
+                .get(format!("{base}/v1/preflight"))
+                .query(&[("wait", "true"), ("root", root.as_str())])
+                .send()
+                .await?
+                .error_for_status()?
+                .json()
+                .await?;
+            println!("Engines (scanned in {} ms):", r.elapsed_ms);
+            for e in &r.engines {
+                let status = serde_json::to_value(e.status)?;
+                println!("  {:<12} {:<15} {}", e.id, status.as_str().unwrap_or("?"), e.detail);
+                for c in &e.config_files {
+                    println!("  {:<12} {:<15} config: {c}", "", "");
+                }
+            }
+            println!("Tools:");
+            for t in &r.tools {
+                println!("  {:<12} {}", t.name, t.path.as_deref().unwrap_or("not found"));
+            }
+            println!("Local LLM servers:");
+            for l in &r.local_llms {
+                let state = if l.reachable { l.models.join(", ") } else { "not running".into() };
+                println!("  {:<12} {:<24} {state}", l.name, l.base_url);
             }
         }
         Commands::Project { action } => match action {

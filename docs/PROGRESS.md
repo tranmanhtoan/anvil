@@ -10,7 +10,7 @@
 - **Repository:** `https://github.com/tranmanhtoan/anvil` (Private, branch `main`)
 - **Phase 1 MVP Progress:** **~50%** (M1, M2.1, M2.2, M2.3 done)
 - **Overall 100x Roadmap Progress:** **~8–10%**
-- **Verified Test Baseline:** `cargo test --workspace` → **46/46 passed, 0 failed, 0 warnings**
+- **Verified Test Baseline:** `cargo test --workspace` → **49/49 passed, 0 failed, 0 warnings**
 
 ---
 
@@ -25,8 +25,13 @@
 ---
 
 ## Exact Next Task to Pick Up
-1. **M2.3b remainder** (see `docs/PLAN.md` M2.3b): Rovo `http_sse` runner, `PreflightScanner` 2-phase, UX Level 1 (`anvil ask` / `apply` / `tier`).
+1. **M2.3b remainder** (see `docs/PLAN.md` M2.3b): UX Level 1 (`anvil ask` / `apply` / `tier`), then the Rovo `http_sse` runner once its API is documented (waiting on the user / Atlassian docs).
 2. **M2.4 `core-spec`** (EARS/tasks parser + wave DAG scheduler).
+
+M2.3b preflight notes:
+- `GET /v1/preflight` returns phase 1 (PATH lookup with PATHEXT on Windows, config-file existence only, `GET /v1/models` on ports 11434/1234/1337/8000/8080 with a 150 ms timeout) and pushes phase 2 (healthchecks) as an AG-UI `PREFLIGHT_UPDATED` frame. `?wait=true` returns phase 2 directly; `?root=` enables `./` project config checks. `anvil doctor` prints it.
+- Config paths per adapter are a hardcoded table in `probe.rs` (`config_candidates`); move to a manifest `[probe]` section when community adapters need it.
+- Fix: `windows_prefer_wsl` engines now run natively when the binary is on the Windows PATH (`use_wsl` in `core-adapters/src/lib.rs`, used by `spawn_external` and `health`). Before, Kiro was always started through `wsl.exe`, which fails when WSL has no distribution (the case on this dev box).
 
 M2.3b security notes:
 - `anvild` now requires `Authorization: Bearer <token>` on every route except `GET /v1/health` (and CORS preflights). The token lives in `<data_dir>/daemon.token`, created on first start (0600 on unix; on Windows it inherits the data dir ACL). `/v1/stream` also accepts `?token=` because browser `EventSource` cannot send headers.
@@ -55,6 +60,7 @@ M2.1 notes for the next agent:
 
 ---
 ## Verified Milestone Log
+- **M2.3b preflight (2026-12-10):** 2-phase `PreflightScanner`, `GET /v1/preflight`, `anvil doctor`, native-first WSL fallback; +3 tests (49 total). Live run on the Windows box: antigravity + kiro `ready`, ~0.6 s.
 - **M2.3b security (2026-12-10):** strict CORS + `daemon.token` bearer auth in `anvild`, token-aware CLI; +4 tests (46 total, includes the Rovo manifest test from the uncommitted `HttpSse` work).
 - **M2.3 complete (2026-12-10):** Codex app-server runner + shared `rpc.rs` (ACP rewritten on it); +5 tests (42 total).
 - **M2.3 partial (2026-12-10):** ACP stdio runner, NDJSON runner, adapter healthcheck endpoint, `SandboxedCommand::spawn`, `SandboxPolicy::check_read`; +9 tests (37 total). Codex RPC runner not done.

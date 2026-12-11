@@ -84,6 +84,10 @@ pub enum AgUiFrame {
     ApprovalResolved {
         approval: crate::Approval,
     },
+    /// Phase-2 preflight result, pushed after `GET /v1/preflight` returned phase 1.
+    PreflightUpdated {
+        report: crate::PreflightReport,
+    },
     Heartbeat {
         ts: DateTime<Utc>,
     },

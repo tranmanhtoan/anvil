@@ -14,7 +14,7 @@ pub async fn check_one(m: &AdapterManifest) -> AdapterHealth {
         // Built-in engines (mock, local) have nothing to probe.
         return AdapterHealth { id, installed: true, ok: true, detail: "no healthcheck configured".into() };
     };
-    let wsl = cfg!(windows) && m.binary.as_ref().is_some_and(|b| b.windows_prefer_wsl);
+    let wsl = m.binary.as_ref().is_some_and(crate::use_wsl);
     let mut cmd = if wsl {
         let mut c = Command::new("wsl.exe");
         c.arg("-e").args(&hc.command);

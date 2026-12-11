@@ -161,6 +161,7 @@ pub fn build_router(state: AppState) -> Router {
         .route("/v1/health", get(health))
         .route("/v1/adapters", get(list_adapters))
         .route("/v1/adapters/health", get(adapters_health))
+        .route("/v1/preflight", get(preflight))
         .route("/v1/state", get(state_snapshot))
         .route("/v1/stream", get(ag_ui_stream))
         .route("/v1/approvals", get(list_approvals))
@@ -197,6 +198,35 @@ async fn adapters_health(State(state): State<AppState>) -> Json<anvil_protocol::
         adapters: anvil_adapters::check_health(state.adapters.list()).await,
     })
 }
+#[derive(Deserialize)]
+struct PreflightQuery {
+    /// Wait for phase 2 (healthchecks) instead of returning phase 1 and streaming phase 2.
+    #[serde(default)]
+    wait: bool,
+    /// Project root for project-level config checks (`./CLAUDE.md`, `./.kiro/...`).
+    root: Option<String>,
+}
+
+async fn preflight(
+    State(state): State<AppState>,
+    Query(q): Query<PreflightQuery>,
+) -> Json<anvil_protocol::PreflightReport> {
+    use anvil_adapters::probe::{ScanEnv, scan_phase1, scan_phase2};
+    let manifests = state.adapters.list();
+    let env = ScanEnv::from_os(q.root.map(PathBuf::from));
+    let phase1 = scan_phase1(&manifests, &env).await;
+    if q.wait {
+        return Json(scan_phase2(&manifests, phase1).await);
+    }
+    let report = phase1.clone();
+    let tx = state.events_tx.clone();
+    tokio::spawn(async move {
+        let report = scan_phase2(&manifests, report).await;
+        let _ = tx.send(AgUiFrame::PreflightUpdated { report });
+    });
+    Json(phase1)
+}
+
 async fn state_snapshot(
     State(state): State<AppState>,
 ) -> Result<Json<StateSnapshotResponse>, ApiError> {
@@ -689,6 +719,17 @@ mod tests {
         let mock = health.adapters.iter().find(|a| a.id == "mock").unwrap();
         assert!(mock.ok && mock.installed);
         assert_eq!(health.adapters.len(), h.adapters_loaded);
+        let pf: anvil_protocol::PreflightReport = client
+            .get(format!("{base}/v1/preflight?wait=true"))
+            .send().await.unwrap().json().await.unwrap();
+        assert_eq!(pf.phase, 2);
+        assert_eq!(pf.engines.len(), h.adapters_loaded);
+        let mock = pf.engines.iter().find(|e| e.id == "mock").unwrap();
+        assert_eq!(mock.status, anvil_protocol::EngineStatus::Builtin);
+        let pf: anvil_protocol::PreflightReport = client
+            .get(format!("{base}/v1/preflight"))
+            .send().await.unwrap().json().await.unwrap();
+        assert_eq!(pf.phase, 1);
 
         // 2. Register project
         let proj: anvil_protocol::Project = client

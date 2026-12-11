@@ -7,6 +7,7 @@ pub mod acp;
 pub mod codex;
 pub mod health;
 pub mod ndjson;
+pub mod probe;
 mod rpc;
 
 pub use acp::AcpAdapter;
@@ -36,15 +37,29 @@ pub enum AdapterError {
     Execution(String),
 }
 
-/// Spawns an external engine CLI with piped stdio. Runs through `wsl.exe` on Windows when the
-/// manifest sets `windows_prefer_wsl`. Only process-tree reaping applies: these CLIs need
-/// their own config dirs, so filesystem confinement is done by mediating their fs requests.
+/// True when an engine must be started through `wsl.exe`: Windows, the manifest sets
+/// `windows_prefer_wsl`, and the binary is not on the Windows PATH. A native binary wins,
+/// because WSL may be installed without any Linux distribution.
+pub(crate) fn use_wsl(bin: &anvil_protocol::BinaryConfig) -> bool {
+    cfg!(windows)
+        && bin.windows_prefer_wsl
+        && probe::which_in(
+            &bin.command,
+            std::env::var_os("PATH").as_deref(),
+            std::env::var_os("PATHEXT").as_deref(),
+        )
+        .is_none()
+}
+
+/// Spawns an external engine CLI with piped stdio, through `wsl.exe` when [`use_wsl`] says so.
+/// Only process-tree reaping applies: these CLIs need their own config dirs, so filesystem
+/// confinement is done by mediating their fs requests.
 // ponytail: WSL mode does not translate the Windows worktree path yet.
 pub(crate) fn spawn_external(
     bin: &anvil_protocol::BinaryConfig,
     policy: anvil_sandbox::SandboxPolicy,
 ) -> AdapterResult<anvil_sandbox::SandboxedChild> {
-    let backend = if cfg!(windows) && bin.windows_prefer_wsl {
+    let backend = if use_wsl(bin) {
         anvil_sandbox::Backend::Wsl
     } else {
         anvil_sandbox::Backend::None
