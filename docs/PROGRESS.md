@@ -8,9 +8,9 @@
 ## Current Snapshot
 - **Last Updated:** 2026-12-10
 - **Repository:** `https://github.com/tranmanhtoan/anvil` (Private, branch `main`)
-- **Phase 1 MVP Progress:** **~45%** (M1, M2.1, M2.2 done; M2.3 mostly done)
+- **Phase 1 MVP Progress:** **~50%** (M1, M2.1, M2.2, M2.3 done)
 - **Overall 100x Roadmap Progress:** **~8–10%**
-- **Verified Test Baseline:** `cargo test --workspace` → **37/37 passed, 0 failed, 0 warnings**
+- **Verified Test Baseline:** `cargo test --workspace` → **42/42 passed, 0 failed, 0 warnings**
 
 ---
 
@@ -18,16 +18,20 @@
 | Milestone | Status | Completion | Key Artifacts |
 | :--- | :--- | :---: | :--- |
 | **M1:** Daemon Spine, SQLite Store, Worktree Shadow-Git, Adapters & Mock | **DONE** | 100% | `core-protocol`, `core-store`, `core-worktree`, `core-adapters`, `daemon`, `cli`, `adapters/*.adapter.toml` |
-| **M2:** Host Broker, OS Sandbox, Kiro Spec DAG & 4 Live CLI Adapters | **IN PROGRESS** | 75% (M2.1, M2.2, M2.3 minus Codex) | `core-broker` ✅, `core-sandbox` ✅, `core-spec`, ACP/RPC/NDJSON runners |
+| **M2:** Host Broker, OS Sandbox, Kiro Spec DAG & 4 Live CLI Adapters | **IN PROGRESS** | 75% (M2.1, M2.2, M2.3 done; M2.4 left) | `core-broker` ✅, `core-sandbox` ✅, `core-spec`, ACP/RPC/NDJSON runners ✅ |
 | **M3:** Built-In Rust Local Harness (Layer A) & Tree-sitter Context | **NOT STARTED** | 0% | `core-context`, `local-harness` |
 | **M4:** Spec & Mission Control UI (React 19 Web + Tauri v2 Desktop) | **NOT STARTED** | 0% | `apps/desktop` |
 
 ---
 
 ## Exact Next Task to Pick Up
-1. **M2.3 remainder: Tier 1 Codex native RPC runner** (`crates/core-adapters/src/codex_rpc.rs`, `codex app-server`). Not started: the app-server wire format was not available offline, so verify it against current Codex docs before coding. The `NativeRpc` transport still returns 501 in `anvild`.
-2. **M2.4 `core-spec`** (EARS/tasks parser + wave DAG scheduler), or **M3.2 `local-harness`** in parallel.
+1. **M2.4 `core-spec`** (EARS/tasks parser + wave DAG scheduler), or **M3.2 `local-harness`** in parallel.
 
+M2.3 Codex notes:
+- `CodexAdapter` (`src/codex.rs`): `initialize` → `initialized` → `thread/start` → `turn/start` (cwd, `approvalPolicy: "untrusted"`, `sandboxPolicy` = `readOnly` at `read_only`, else `workspaceWrite` on the worktree with network only at `high`), then reads until `turn/completed`. `item/commandExecution/requestApproval` and `item/fileChange/requestApproval` go through `Broker::authorize`; file changes outside the worktree are declined first. `item/permissions/requestApproval` grants nothing.
+- Shared JSON-RPC line peer and broker gate live in `src/rpc.rs` (used by ACP and Codex).
+- Checked against the public app-server docs (method names, handshake, decisions, turn/start overrides). Not checked against a live `codex app-server`: `agentMessage.text`, `fileChange.changes[].path`, and the `"untrusted"` policy value. Run `codex app-server generate-json-schema` and compare before relying on it.
+- Limits: new thread per turn (no memory; store thread id + `thread/resume` later), no `thread/fork`, `cost_usd` is 0.
 M2.3 notes:
 - `AcpAdapter` (kiro, antigravity): per `run_turn` it spawns the agent, does `initialize` → `session/new` → `session/prompt`, and answers `fs/read_text_file`, `fs/write_text_file` and `session/request_permission` itself. Each one goes through `SandboxPolicy::check_read/check_write` and `Broker::authorize` (so autonomy, hooks, approvals all apply). `terminal/*` is not offered (`terminal: false`). Unknown ACP tool kinds map to `shell_build`.
 - `NdjsonAdapter` (claude-code) is observational only: `claude -p` cannot ask permission mid-turn, so tool calls are recorded but not gated. Use the CLI's own permission flags.
@@ -45,6 +49,7 @@ M2.1 notes for the next agent:
 
 ---
 ## Verified Milestone Log
+- **M2.3 complete (2026-12-10):** Codex app-server runner + shared `rpc.rs` (ACP rewritten on it); +5 tests (42 total).
 - **M2.3 partial (2026-12-10):** ACP stdio runner, NDJSON runner, adapter healthcheck endpoint, `SandboxedCommand::spawn`, `SandboxPolicy::check_read`; +9 tests (37 total). Codex RPC runner not done.
 - **M2.2 (2026-12-10) — `core-sandbox` complete:** new crate `anvil-sandbox` (`SandboxPolicy` + `check_write`, Seatbelt profile + bwrap argv generators, WSL wrapper, Windows Job Object / unix process-group tree reaper, timeout + cancel kill). +8 tests (28 total).
 - **M2.1 (2026-12-10) — `core-broker` complete:** new crate `anvil-broker` (autonomy matrix, Hook Bus with `.kiro/hooks/*.json` + `.anvil/hooks.toml`, exit-2 block, re-entrancy cap 3, fail-closed `Pre*` timeouts, sliding-window turn limiter, `SecretStore`); `approvals` table in `anvil-store`; approval endpoints + frames in `anvild`. +12 tests (20 total).

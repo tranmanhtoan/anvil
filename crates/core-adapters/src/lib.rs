@@ -4,10 +4,13 @@ use std::path::{Path, PathBuf};
 
 use anvil_protocol::{AdapterManifest, AutonomyTier, EventKind, ManifestError};
 pub mod acp;
+pub mod codex;
 pub mod health;
 pub mod ndjson;
+mod rpc;
 
 pub use acp::AcpAdapter;
+pub use codex::CodexAdapter;
 pub use health::check_all as check_health;
 pub use ndjson::NdjsonAdapter;
 

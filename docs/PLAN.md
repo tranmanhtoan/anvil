@@ -19,7 +19,7 @@
 
 ---
 
-### Milestone 2: Host Broker, OS Sandbox, Kiro Spec DAG & 4 Live External Adapters — **[IN PROGRESS — M2.1, M2.2 done; M2.3 partial (codex RPC left)]**
+### Milestone 2: Host Broker, OS Sandbox, Kiro Spec DAG & 4 Live External Adapters — **[IN PROGRESS — M2.1, M2.2, M2.3 done; M2.4 next]**
 
 #### M2.1 — `crates/core-broker`: Security Choke Point, Hook Bus & Approval Inbox — **[DONE]**
 - [x] Add `crates/core-broker` to workspace `Cargo.toml`.
@@ -41,10 +41,10 @@
   - **Windows:** Win32 **Job Object** (`KILL_ON_JOB_CLOSE`) for guaranteed process-tree reaping + optional **WSL2 Bridge** runner (`wsl.exe -e ...`) when an adapter sets `windows_prefer_wsl = true` (e.g., `kiro-cli`) or when Linux sandbox parity is requested.
 - [x] **DoD Tests:** Verify spawned child process trees are cleanly killed on cancel/timeout and `SandboxPolicy` rejects writes outside `worktree_root`.
 
-#### M2.3 — Live 3-Tier External Subprocess Adapters (`crates/core-adapters`) — **[PARTIAL: ACP + NDJSON + healthcheck done, Codex RPC TODO]**
+#### M2.3 — Live 3-Tier External Subprocess Adapters (`crates/core-adapters`) — **[DONE]**
 - [x] Implement **Tier 2 — ACP Stdio Runner (`src/acp.rs`)** speaking JSON-RPC 2.0 NDJSON over child `stdin`/`stdout` (handshake `initialize`, `session/new`, `session/prompt`, handling client-mediated `fs/read_text_file`, `fs/write_text_file`, `terminal/create`, `session/request_permission` routed through `core-broker`!).
   - Wire **`kiro`** (`kiro-cli acp --agent-engine=v3`, auto-WSL2 bridge on Windows when `windows_prefer_wsl = true`) and **`antigravity`** (`agy acp`).
-- [ ] Implement **Tier 1 — Native RPC Runner (`src/codex_rpc.rs`)** for **`codex`** (`codex app-server` JSON-RPC 2.0 threads/turns/approvals/fork).
+- [x] Implement **Tier 1 — Native RPC Runner (`src/codex.rs`)** for **`codex`** (`codex app-server` JSON-RPC 2.0 threads/turns/approvals). *(Fork not wired yet.)*
 - [x] Implement **Tier 3 — Structured NDJSON Runner (`src/ndjson.rs`)** for **`claude-code`** (`claude -p --output-format stream-json --input-format stream-json`, parsing assistant/tool/result NDJSON lines with strict stdout framing & stderr diagnostic capture).
 - [x] Implement **Adapter Healthcheck Endpoint** (`GET /v1/adapters/health`) running each manifest's `[healthcheck]` command with timeout so UI/CLI shows which engines are installed & signed in.
 - [x] **DoD Tests:** Fake stdio subprocess test scripts (no live API spend!) verifying ACP handshake + `fs/write_text_file` mediated through Hook Bus, NDJSON stream parsing with partial chunks, and process-tree cleanup on cancellation.

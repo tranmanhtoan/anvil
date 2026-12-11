@@ -2,7 +2,7 @@
 use std::path::Path;
 use std::sync::Arc;
 
-use anvil_adapters::{AcpAdapter, EngineAdapter, NdjsonAdapter, TurnInput};
+use anvil_adapters::{AcpAdapter, CodexAdapter, EngineAdapter, NdjsonAdapter, TurnInput};
 use anvil_broker::{Broker, Hook, HookBus, Trigger, TurnRateLimiter};
 use anvil_protocol::{AdapterManifest, ApprovalStatus, AutonomyTier, EventKind};
 use anvil_store::Store;
@@ -149,4 +149,62 @@ async fn missing_binary_is_a_clean_error() {
     .unwrap();
     let err = NdjsonAdapter::new(m).run_turn(turn(&e, "go", AutonomyTier::Low)).await.unwrap_err();
     assert!(err.to_string().to_lowercase().contains("os error") || err.to_string().contains("not"), "{err}");
+}
+
+fn codex(e: &Env) -> CodexAdapter {
+    CodexAdapter::new(manifest("codex", "native_rpc", "codex"), e.broker.clone())
+}
+
+#[tokio::test]
+async fn codex_handshake_and_agent_message() {
+    let e = env(vec![]);
+    let out = codex(&e).run_turn(turn(&e, "hi", AutonomyTier::Medium)).await.unwrap();
+    assert_eq!(text(&out), "echo: hi sandbox=workspaceWrite");
+    let out = codex(&e).run_turn(turn(&e, "hi", AutonomyTier::ReadOnly)).await.unwrap();
+    assert!(text(&out).ends_with("sandbox=readOnly"));
+}
+
+#[tokio::test]
+async fn codex_command_approval_routes_through_broker() {
+    let e = env(vec![]);
+    let out = codex(&e).run_turn(turn(&e, "cmd", AutonomyTier::Medium)).await.unwrap();
+    assert!(text(&out).starts_with("cmd:accept"), "{}", text(&out));
+    assert!(out.events.iter().any(|x| x.kind == EventKind::ToolResult && x.payload["ok"] == true));
+    let out = codex(&e).run_turn(turn(&e, "cmd", AutonomyTier::ReadOnly)).await.unwrap();
+    assert!(text(&out).starts_with("cmd:decline"), "{}", text(&out));
+}
+
+#[tokio::test]
+async fn codex_command_at_low_autonomy_waits_for_human_approval() {
+    let e = env(vec![]);
+    let adapter = codex(&e);
+    let input = turn(&e, "cmd", AutonomyTier::Low);
+    let task = tokio::spawn(async move { adapter.run_turn(input).await.unwrap() });
+    let id = loop {
+        if let Some(a) = e.store.list_approvals(Some(ApprovalStatus::Pending)).unwrap().first() {
+            break a.id.clone();
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+    };
+    assert_eq!(e.store.get_approval(&id).unwrap().subject, "cargo build");
+    e.broker.resolve(&id, false, None).unwrap();
+    assert!(text(&task.await.unwrap()).starts_with("cmd:decline"));
+}
+
+#[tokio::test]
+async fn codex_file_change_outside_worktree_is_declined() {
+    let e = env(vec![]);
+    let out = codex(&e).run_turn(turn(&e, "write:inside.txt", AutonomyTier::Medium)).await.unwrap();
+    assert!(text(&out).starts_with("file:accept"), "{}", text(&out));
+    assert!(e.dir.path().join("inside.txt").exists());
+    let out = codex(&e).run_turn(turn(&e, "write:../outside.txt", AutonomyTier::High)).await.unwrap();
+    assert!(text(&out).starts_with("file:decline"), "{}", text(&out));
+    assert!(!e.dir.path().parent().unwrap().join("outside.txt").exists());
+}
+
+#[tokio::test]
+async fn codex_failed_turn_is_an_error() {
+    let e = env(vec![]);
+    let err = codex(&e).run_turn(turn(&e, "fail", AutonomyTier::Medium)).await.unwrap_err();
+    assert!(err.to_string().contains("boom"), "{err}");
 }

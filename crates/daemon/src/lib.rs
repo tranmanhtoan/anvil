@@ -5,7 +5,7 @@ use std::time::Duration;
 
 use anvil_broker::{Broker, BrokerError, HookBus, TurnRateLimiter};
 use anvil_adapters::{
-    AcpAdapter, AdapterError, AdapterRegistry, EngineAdapter, MockReplayAdapter, NdjsonAdapter,
+    AcpAdapter, AdapterError, AdapterRegistry, CodexAdapter, EngineAdapter, MockReplayAdapter, NdjsonAdapter,
     TurnInput,
 };
 use anvil_protocol::{
@@ -75,6 +75,9 @@ impl AppState {
             anvil_protocol::TransportKind::Mock => Ok(Box::new(MockReplayAdapter)),
             anvil_protocol::TransportKind::AcpStdio => {
                 Ok(Box::new(AcpAdapter::new(manifest.clone(), self.broker.clone())))
+            }
+            anvil_protocol::TransportKind::NativeRpc => {
+                Ok(Box::new(CodexAdapter::new(manifest.clone(), self.broker.clone())))
             }
             anvil_protocol::TransportKind::NdjsonStdio => {
                 Ok(Box::new(NdjsonAdapter::new(manifest.clone())))
