@@ -19,6 +19,9 @@ pub fn well_known_bin_dirs(home: Option<&Path>) -> Vec<PathBuf> {
             ".bun/bin",
             ".volta/bin",
             ".lmstudio/bin",
+            ".gemini/bin", // Antigravity CLI (`agy`)
+            ".opencode/bin",
+            ".claude/local", // Claude Code's local install
         ] {
             dirs.push(h.join(rel));
         }
