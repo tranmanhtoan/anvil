@@ -71,6 +71,9 @@ interface UiState extends Data {
   resolve: (id: string, approve: boolean) => Promise<void>
 }
 
+/** Re-opens the live stream, which also reloads projects and sessions. Set by `connect`. */
+export let retryStream: () => void = () => {}
+
 export const useStore = create<UiState>((set, get) => ({
   ...emptyData(),
   connection: 'connecting',
@@ -88,14 +91,33 @@ export const useStore = create<UiState>((set, get) => ({
   setError: (error) => set({ error }),
 
   connect: () => {
-    const es = new EventSource(streamUrl())
-    es.onopen = () => {
-      set({ connection: 'open' })
-      void get().loadApprovals()
-      const sid = get().selectedSessionId
-      if (sid) void get().loadEvents(sid)
+    let es: EventSource
+    let timer: ReturnType<typeof setTimeout> | undefined
+    let stopped = false
+    const open = () => {
+      es = new EventSource(streamUrl())
+      wire(es)
     }
-    es.onerror = () => set({ connection: es.readyState === EventSource.CLOSED ? 'closed' : 'connecting' })
+    const reopen = () => {
+      clearTimeout(timer)
+      es.close()
+      set({ connection: 'connecting', error: null })
+      open()
+    }
+    retryStream = reopen
+    const wire = (es: EventSource) => {
+      es.onopen = () => {
+        set({ connection: 'open' })
+        void get().loadApprovals()
+        const sid = get().selectedSessionId
+        if (sid) void get().loadEvents(sid)
+    }
+    es.onerror = () => {
+      const closed = es.readyState === EventSource.CLOSED
+      set({ connection: closed ? 'closed' : 'connecting' })
+      // The browser gives up on a closed stream (daemon not up yet, or restarted): try again.
+      if (closed && !stopped) timer = setTimeout(reopen, 2000)
+    }
     es.onmessage = (m) => {
       let frame: Frame
       try {
@@ -110,7 +132,13 @@ export const useStore = create<UiState>((set, get) => ({
         return { ...next, projectId }
       })
     }
-    return () => es.close()
+    }
+    open()
+    return () => {
+      stopped = true
+      clearTimeout(timer)
+      es.close()
+    }
   },
 
   loadEvents: async (sessionId) => {

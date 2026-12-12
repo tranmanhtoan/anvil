@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from 'react'
 import { type AdapterInfo, type AutonomyTier, type Project, type SessionStatus, api } from './api'
 import { Palette } from './Palette'
-import { pendingApprovals, useStore } from './store'
+import { pendingApprovals, retryStream, useStore } from './store'
 import { Button, EngineBullet, Field, Icon, type IconName, Kbd, ago, selectClass, shortId, statusLabel } from './ui'
 import { Inbox } from './views/Inbox'
 import { Specs } from './views/Specs'
@@ -592,6 +592,7 @@ export function App() {
               className="inline-flex shrink-0 items-center gap-1 rounded-md px-2 py-1 text-xs font-medium text-ink-2 transition-colors hover:bg-sunken hover:text-ink"
               onClick={() => {
                 setError(null)
+                retryStream()
                 void loadApprovals()
               }}
             >
