@@ -85,7 +85,10 @@ pub async fn watch(
                 );
                 continue;
             }
-            eprint!("\nThe agent wants to: {}\nAllow? [y/N] ", describe(&a));
+            eprint!(
+                "\nThe agent wants to: {}\nType y and press Enter to allow; just Enter denies. Allow? [y/N] ",
+                describe(&a)
+            );
             let _ = std::io::stderr().flush();
             let answer = read_line().await.unwrap_or_default();
             // It may have been resolved elsewhere (the web UI) while the question was open.
