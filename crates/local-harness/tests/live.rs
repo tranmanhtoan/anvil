@@ -119,4 +119,8 @@ async fn fixes_a_failing_unit_test_with_a_real_model() {
     eprintln!("calc.py now:\n{fixed}");
     eprintln!("tokens: {:?}", out.usage);
     assert!(fixed.contains("a + b"), "add() was not fixed");
+    assert!(
+        fixed.contains("def mul") && fixed.contains("a * b"),
+        "mul() was damaged:\n{fixed}"
+    );
 }

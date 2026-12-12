@@ -68,9 +68,14 @@ fn ensure_daemon(state: &Daemon) -> Result<(), String> {
     }
     let mut slot = state.child.lock().map_err(|e| e.to_string())?;
     if slot.is_none() {
-        let child = Command::new(anvild_path())
-            .args(["--bind", BIND, "--data-dir"])
-            .arg(data_dir())
+        let mut cmd = Command::new(anvild_path());
+        cmd.args(["--bind", BIND, "--data-dir"]).arg(data_dir());
+        // `pnpm tauri dev` loads the UI from the Vite dev server, so the page's origin is
+        // http://localhost:5173, not tauri://localhost. Only debug builds allow it.
+        if cfg!(debug_assertions) {
+            cmd.args(["--cors-origin", "http://localhost:5173"]);
+        }
+        let child = cmd
             .stdin(Stdio::null())
             .stdout(Stdio::null())
             .stderr(Stdio::null())

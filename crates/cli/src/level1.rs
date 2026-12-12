@@ -170,7 +170,10 @@ pub async fn ask(
         .iter()
         .filter(|e| e.kind == EventKind::TextDelta && e.payload.get("thinking").is_none())
         .filter_map(|e| e.payload["text"].as_str())
-        .collect();
+        .map(str::trim)
+        .filter(|t| !t.is_empty())
+        .collect::<Vec<_>>()
+        .join("\n\n");
     if !text.trim().is_empty() {
         println!("\n{}\n", text.trim());
     }

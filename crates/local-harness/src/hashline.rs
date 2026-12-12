@@ -195,7 +195,23 @@ pub fn apply_edits_noted(
     content: &str,
     edits: &[Edit],
 ) -> Result<(String, Vec<String>), EditError> {
+    apply_edits_detailed(content, edits).map(|a| (a.text, a.notes))
+}
+
+/// The outcome of a successful edit call.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Applied {
+    pub text: String,
+    pub notes: Vec<String>,
+    /// Where each edit landed in the new text: `(first_line, last_line)`, 1-based, top-down.
+    /// A deletion has `last_line < first_line`.
+    pub regions: Vec<(usize, usize)>,
+}
+
+/// Applies the edits and reports where they landed, so the caller can show the result.
+pub fn apply_edits_detailed(content: &str, edits: &[Edit]) -> Result<Applied, EditError> {
     let mut notes = Vec::new();
+    let mut new_lens: Vec<(usize, usize, usize)> = Vec::new(); // (start, old_len, new_len)
     let doc = Doc::parse(content);
     let mut ranges = Vec::with_capacity(edits.len());
     for (i, e) in edits.iter().enumerate() {
@@ -233,10 +249,50 @@ pub fn apply_edits_noted(
                 if prefix.contains('\t') { format!("{} tab(s)", prefix.len()) } else { format!("{} space(s)", prefix.len()) }
             ));
         }
+        new_lens.push((s, t - s + 1, replacement.len()));
         lines.splice(s - 1..t, replacement);
     }
     notes.reverse(); // edits were applied bottom-up; report top-down
-    Ok((doc.render(&lines), notes))
+    // Positions in the new text: every edit above shifts the ones below it.
+    new_lens.reverse();
+    let mut shift: isize = 0;
+    let regions = new_lens
+        .iter()
+        .map(|&(start, old_len, new_len)| {
+            let first = (start as isize + shift) as usize;
+            shift += new_len as isize - old_len as isize;
+            (first, (first + new_len).wrapping_sub(1))
+        })
+        .collect();
+    Ok(Applied {
+        text: doc.render(&lines),
+        notes,
+        regions,
+    })
+}
+
+/// The edited regions with `context` lines around them, annotated like `read_file`, so a
+/// model sees what its edit actually produced (a dropped `def` line shows up at once).
+pub fn show_regions(
+    text: &str,
+    regions: &[(usize, usize)],
+    context: usize,
+    max_lines: usize,
+) -> String {
+    let total = text.lines().count();
+    let mut out = String::new();
+    let mut shown = 0;
+    for &(first, last) in regions {
+        let from = first.saturating_sub(context).max(1);
+        let to = (last.max(first.saturating_sub(1)) + context).min(total);
+        if from > to || shown >= max_lines {
+            continue;
+        }
+        let to = to.min(from + (max_lines - shown) - 1);
+        out.push_str(&annotate(text, from, Some(to)));
+        shown += to - from + 1;
+    }
+    out
 }
 
 #[cfg(test)]
@@ -410,5 +466,50 @@ mod tests {
             apply_edits_noted(src, &[edit(&anchor(src, 2), &anchor(src, 2), "")]).unwrap();
         assert_eq!(out, "def f():\n");
         assert!(notes.is_empty());
+    }
+
+    #[test]
+    fn regions_follow_edits_that_move_later_ones() {
+        let src = "a\nb\nc\nd\ne\nf\n";
+        let applied = apply_edits_detailed(
+            src,
+            &[
+                edit(&anchor(src, 2), &anchor(src, 2), "b1\nb2\nb3"), // +2 lines
+                edit(&anchor(src, 5), &anchor(src, 5), "E"),
+                edit(&anchor(src, 6), &anchor(src, 6), ""), // deletion
+            ],
+        )
+        .unwrap();
+        assert_eq!(applied.text, "a\nb1\nb2\nb3\nc\nd\nE\n");
+        assert_eq!(applied.regions, vec![(2, 4), (7, 7), (8, 7)]);
+    }
+
+    #[test]
+    fn show_regions_exposes_what_the_edit_left_behind() {
+        let src = "def add(a, b):\n    return a - b\n\n\ndef mul(a, b):\n    return a * b\n";
+        // The classic mistake: the range included the `def` line.
+        let applied = apply_edits_detailed(
+            src,
+            &[edit(&anchor(src, 1), &anchor(src, 3), "    return a + b")],
+        )
+        .unwrap();
+        let shown = show_regions(&applied.text, &applied.regions, 2, 40);
+        assert!(shown.contains("| def mul(a, b):"), "{shown}");
+        assert!(
+            shown
+                .lines()
+                .next()
+                .unwrap()
+                .ends_with("|     return a + b"),
+            "{shown}"
+        );
+        assert!(!shown.contains("def add"));
+        // Capped.
+        assert_eq!(
+            show_regions(&applied.text, &applied.regions, 2, 2)
+                .lines()
+                .count(),
+            2
+        );
     }
 }

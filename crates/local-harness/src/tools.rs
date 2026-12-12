@@ -12,7 +12,7 @@ use anvil_sandbox::{SandboxPolicy, SandboxedCommand};
 use regex::Regex;
 use serde_json::{Value, json};
 
-use crate::hashline::{Edit, annotate, apply_edits_noted};
+use crate::hashline::{Edit, annotate, apply_edits_detailed, show_regions};
 use crate::wire::ToolSpec;
 
 const MAX_READ_LINES: usize = 2000;
@@ -178,15 +178,20 @@ impl ToolEnv {
                         "cannot read {path}: {e} (use write_file to create new files)"
                     ))
                 })?;
-                let (updated, notes) =
-                    apply_edits_noted(&text, &edits).map_err(|e| ToolResult::err(e.to_string()))?;
-                std::fs::write(&file, updated)
+                let applied = apply_edits_detailed(&text, &edits)
+                    .map_err(|e| ToolResult::err(e.to_string()))?;
+                std::fs::write(&file, &applied.text)
                     .map_err(|e| ToolResult::err(format!("cannot write {path}: {e}")))?;
+                // Show what the edit produced, with fresh anchors: a range that swallowed a
+                // neighbouring line (a dropped `def`, a lost brace) is visible immediately.
+                let shown = show_regions(&applied.text, &applied.regions, 2, 40);
                 Ok(with_hooks(
                     ToolResult::ok(format!(
-                        "Applied {} edit(s) to {path}. Line numbers may have shifted: read_file again before further edits.{}",
+                        "Applied {} edit(s) to {path}. The edited region now reads (check that nothing next to it was lost; these anchors are current):\n{}{}",
                         edits.len(),
-                        notes
+                        shown,
+                        applied
+                            .notes
                             .iter()
                             .map(|n| format!("\nNote: {n}"))
                             .collect::<String>()
