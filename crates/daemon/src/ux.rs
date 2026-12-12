@@ -106,13 +106,7 @@ pub(crate) async fn open_project(
     Json(req): Json<OpenProjectRequest>,
 ) -> Result<Json<Project>, ApiError> {
     let raw = req.root_path.trim();
-    let path = match raw.strip_prefix("~/") {
-        Some(rest) => match std::env::var_os("HOME") {
-            Some(home) => Path::new(&home).join(rest).to_string_lossy().into_owned(),
-            None => raw.to_string(),
-        },
-        None => raw.to_string(),
-    };
+    let path = expand_home(raw);
     if path.is_empty() {
         return Err(ApiError::BadRequest(
             "enter the full path of a project folder, for example /Users/you/dev/my-project".into(),
@@ -412,22 +406,62 @@ mod tests {
 }
 
 #[derive(Deserialize)]
-pub(crate) struct RenameProject {
-    name: String,
+pub(crate) struct UpdateProject {
+    name: Option<String>,
+    root_path: Option<String>,
 }
-/// `PATCH /v1/projects/{id}`: changes the display name only; the folder is untouched.
-pub(crate) async fn rename_project(
+/// `PATCH /v1/projects/{id}`: changes the display name and/or the folder the project points
+/// at (for example after moving it). Nothing inside either folder is touched.
+pub(crate) async fn update_project(
     State(state): State<AppState>,
     AxumPath(id): AxumPath<String>,
-    Json(req): Json<RenameProject>,
+    Json(req): Json<UpdateProject>,
 ) -> Result<Json<Project>, ApiError> {
-    let name = req.name.trim();
-    if name.is_empty() {
-        return Err(ApiError::BadRequest(
-            "the project name cannot be empty".into(),
-        ));
+    let mut project = state.store.get_project(&id)?;
+    if let Some(name) = req.name.as_deref() {
+        let name = name.trim();
+        if name.is_empty() {
+            return Err(ApiError::BadRequest(
+                "the project name cannot be empty".into(),
+            ));
+        }
+        project = state.store.rename_project(&id, name)?;
     }
-    Ok(Json(state.store.rename_project(&id, name)?))
+    if let Some(raw) = req.root_path.as_deref() {
+        let path = expand_home(raw.trim());
+        if path.is_empty() {
+            return Err(ApiError::BadRequest(
+                "enter the full path of the project folder, for example /Users/you/dev/my-project"
+                    .into(),
+            ));
+        }
+        if !Path::new(&path).is_dir() {
+            return Err(ApiError::BadRequest(format!(
+                "{path} is not an existing folder. Check the path for typos; `~/` is accepted for your home folder"
+            )));
+        }
+        let root = git_toplevel(Path::new(&path)).await?;
+        if !same_dir(&root, Path::new(&project.root_path)) {
+            if find_project(&state, &root)?.is_some() {
+                return Err(ApiError::Conflict(format!(
+                    "{} is already added as another project",
+                    root.display()
+                )));
+            }
+            if state
+                .store
+                .list_sessions(Some(&id))?
+                .iter()
+                .any(|s| s.status == SessionStatus::Running)
+            {
+                return Err(ApiError::Conflict(
+                    "a turn is still running in this project; wait for it to finish, then change the folder".into(),
+                ));
+            }
+            project = state.store.set_project_root(&id, &root.to_string_lossy())?;
+        }
+    }
+    Ok(Json(project))
 }
 /// `DELETE /v1/projects/{id}`: forgets the project in Anvil. Open sessions lose their sandbox
 /// copies; the user's folder is never touched.
@@ -450,4 +484,14 @@ pub(crate) async fn delete_project(
     }
     state.store.delete_project(&id)?;
     Ok(StatusCode::NO_CONTENT)
+}
+
+fn expand_home(raw: &str) -> String {
+    match raw.strip_prefix("~/") {
+        Some(rest) => match std::env::var_os("HOME") {
+            Some(home) => Path::new(&home).join(rest).to_string_lossy().into_owned(),
+            None => raw.to_string(),
+        },
+        None => raw.to_string(),
+    }
 }

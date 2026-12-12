@@ -280,6 +280,16 @@ impl WorktreeManager {
     /// store. Best effort: missing pieces are ignored.
     pub fn remove(&self, repo_root: &Path, worktree_path: &Path) -> WorktreeResult<()> {
         let branch = run_git(Some(worktree_path), &["rev-parse", "--abbrev-ref", "HEAD"]).ok();
+        // The repo that really owns this worktree wins over the caller's idea of it: a
+        // project may have been pointed at another folder since the session started.
+        let owner = run_git(
+            Some(worktree_path),
+            &["rev-parse", "--path-format=absolute", "--git-common-dir"],
+        )
+        .ok()
+        .map(PathBuf::from)
+        .and_then(|g| g.parent().map(Path::to_path_buf));
+        let repo_root = owner.as_deref().unwrap_or(repo_root);
         let _ = run_git(
             Some(repo_root),
             &[

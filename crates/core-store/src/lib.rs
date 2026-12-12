@@ -184,6 +184,19 @@ impl Store {
         }
         self.get_project(id)
     }
+    pub fn set_project_root(&self, id: &str, root_path: &str) -> StoreResult<Project> {
+        {
+            let conn = self.conn.lock().expect("store lock");
+            let n = conn.execute(
+                "UPDATE projects SET root_path = ?1 WHERE id = ?2",
+                params![root_path, id],
+            )?;
+            if n == 0 {
+                return Err(StoreError::NotFound(format!("project {id}")));
+            }
+        }
+        self.get_project(id)
+    }
     /// Removes the project record; its sessions, events and approvals go with it (cascade).
     pub fn delete_project(&self, id: &str) -> StoreResult<()> {
         let conn = self.conn.lock().expect("store lock");

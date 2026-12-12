@@ -128,7 +128,8 @@ export const streamUrl = (): string => {
 }
 
 export const api = {
-  renameProject: (id: string, name: string) => call<Project>(`/v1/projects/${id}`, { method: 'PATCH', body: { name } }),
+  updateProject: (id: string, patch: { name?: string; root_path?: string }) =>
+    call<Project>(`/v1/projects/${id}`, { method: 'PATCH', body: patch }),
   deleteProject: (id: string) => call<void>(`/v1/projects/${id}`, { method: 'DELETE' }),
   openProject: (root_path: string) => call<Project>('/v1/projects/open', { body: { root_path } }),
   state: () => call<{ projects: Project[]; sessions: Session[] }>('/v1/state'),

@@ -27,6 +27,7 @@ test('adds a project from the sidebar and explains a wrong path', async ({ page 
   await expect(page.getByRole('button', { name: 'demo', exact: true })).toHaveAttribute('aria-current', 'true')
   await page.getByRole('button', { name: 'Rename demo' }).click()
   await page.getByLabel('Project name').fill('Demo app')
+  await expect(page.getByLabel('Project folder')).toHaveValue(/repo$/)
   await page.getByRole('button', { name: 'Save' }).click()
   await expect(page.getByRole('button', { name: 'Demo app', exact: true })).toBeVisible()
   await page.getByRole('button', { name: 'Remove Demo app' }).click()

@@ -212,7 +212,7 @@ pub fn build_router(state: AppState) -> Router {
         .route("/v1/projects/open", post(ux::open_project))
         .route(
             "/v1/projects/{id}",
-            axum::routing::patch(ux::rename_project).delete(ux::delete_project),
+            axum::routing::patch(ux::update_project).delete(ux::delete_project),
         )
         .route("/v1/sessions", post(create_session).get(list_sessions))
         .route("/v1/sessions/{id}/events", get(list_session_events))
@@ -1702,6 +1702,35 @@ mod tests {
             .await
             .unwrap();
         assert_eq!(renamed.name, "My app");
+        let moved = tempfile::tempdir().unwrap();
+        init_git_repo(moved.path());
+        let plain = tempfile::tempdir().unwrap();
+        for bad in [
+            plain.path().to_string_lossy().to_string(),
+            "/no/such/folder".into(),
+        ] {
+            let r = client
+                .patch(&url)
+                .json(&serde_json::json!({ "root_path": bad }))
+                .send()
+                .await
+                .unwrap();
+            assert_eq!(r.status(), StatusCode::BAD_REQUEST, "{bad}");
+        }
+        let repointed: anvil_protocol::Project = client
+            .patch(&url)
+            .json(&serde_json::json!({ "root_path": moved.path() }))
+            .send()
+            .await
+            .unwrap()
+            .json()
+            .await
+            .unwrap();
+        assert_eq!(
+            std::fs::canonicalize(&repointed.root_path).unwrap(),
+            std::fs::canonicalize(moved.path()).unwrap()
+        );
+        assert_eq!(repointed.name, "My app");
         let wt = Path::new(&ask.session.worktree_path).to_path_buf();
         assert_eq!(
             client.delete(&url).send().await.unwrap().status(),

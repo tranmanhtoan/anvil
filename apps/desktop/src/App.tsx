@@ -68,10 +68,11 @@ function ProjectRow({ project: p, current }: { project: Project; current: boolea
   const { setProject, setError } = useStore()
   const [mode, setMode] = useState<'view' | 'rename' | 'remove'>('view')
   const [name, setName] = useState(p.name)
+  const [path, setPath] = useState(p.root_path)
 
   const rename = async () => {
     try {
-      const u = await api.renameProject(p.id, name)
+      const u = await api.updateProject(p.id, { name, root_path: path })
       useStore.setState((s) => ({ projects: s.projects.map((x) => (x.id === u.id ? u : x)) }))
       setMode('view')
     } catch (e) {
@@ -103,32 +104,39 @@ function ProjectRow({ project: p, current }: { project: Project; current: boolea
     return (
       <li>
         <form
-          className="rise flex items-center gap-1 rounded-lg bg-canvas p-1 ring-1 ring-line"
+          className="rise space-y-1.5 rounded-lg bg-canvas p-2 ring-1 ring-line"
           onSubmit={(e) => {
             e.preventDefault()
             void rename()
           }}
+          onKeyDown={(e) => e.key === 'Escape' && setMode('view')}
         >
-          <input
-            autoFocus
-            aria-label="Project name"
-            value={name}
-            onChange={(e) => setName(e.target.value)}
-            onKeyDown={(e) => e.key === 'Escape' && setMode('view')}
-            className="min-w-0 flex-1 rounded-md border border-line-strong bg-surface px-2 py-1 text-[13px] text-ink"
-          />
-          <Button tone="primary" size="sm" type="submit" disabled={!name.trim()}>
-            Save
-          </Button>
-          <button
-            type="button"
-            aria-label="Cancel rename"
-            title="Cancel (Esc)"
-            onClick={() => setMode('view')}
-            className="rounded-md p-1 text-ink-3 transition-colors hover:bg-sunken hover:text-ink"
-          >
-            <Icon name="x" size={14} />
-          </button>
+          <Field label="Name">
+            <input
+              autoFocus
+              aria-label="Project name"
+              value={name}
+              onChange={(e) => setName(e.target.value)}
+              className="w-full rounded-md border border-line-strong bg-surface px-2 py-1 text-[13px] text-ink"
+            />
+          </Field>
+          <Field label="Folder">
+            <input
+              aria-label="Project folder"
+              value={path}
+              onChange={(e) => setPath(e.target.value)}
+              spellCheck={false}
+              className="mono w-full rounded-md border border-line-strong bg-surface px-2 py-1 text-[12px] text-ink"
+            />
+          </Field>
+          <div className="flex items-center gap-1.5">
+            <Button tone="primary" size="sm" type="submit" disabled={!name.trim() || !path.trim()}>
+              Save
+            </Button>
+            <Button tone="quiet" size="sm" type="button" onClick={() => setMode('view')}>
+              Cancel
+            </Button>
+          </div>
         </form>
       </li>
     )
