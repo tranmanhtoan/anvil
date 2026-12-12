@@ -91,6 +91,36 @@ pub(crate) async fn project_for_root(
         .create_project(name, root.to_string_lossy(), "main")?)
 }
 
+#[derive(Deserialize)]
+pub(crate) struct OpenProjectRequest {
+    root_path: String,
+}
+
+/// `POST /v1/projects/open`: registers the git repository that contains `root_path` (a leading
+/// `~/` is expanded) and returns it; opening the same repository again returns the same project.
+pub(crate) async fn open_project(
+    State(state): State<AppState>,
+    Json(req): Json<OpenProjectRequest>,
+) -> Result<Json<Project>, ApiError> {
+    let raw = req.root_path.trim();
+    let path = match raw.strip_prefix("~/") {
+        Some(rest) => match std::env::var_os("HOME") {
+            Some(home) => Path::new(&home).join(rest).to_string_lossy().into_owned(),
+            None => raw.to_string(),
+        },
+        None => raw.to_string(),
+    };
+    if path.is_empty() {
+        return Err(ApiError::BadRequest(
+            "enter the folder of a git project".into(),
+        ));
+    }
+    if !Path::new(&path).is_dir() {
+        return Err(ApiError::BadRequest(format!("{path} is not a folder")));
+    }
+    Ok(Json(project_for_root(&state, &path).await?))
+}
+
 /// Newest session of the project that has not been applied (sessions are listed newest first).
 fn current_session(
     state: &AppState,

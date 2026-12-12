@@ -208,6 +208,7 @@ pub fn build_router(state: AppState) -> Router {
         .route("/v1/approvals", get(list_approvals))
         .route("/v1/approvals/{id}/resolve", post(resolve_approval))
         .route("/v1/projects", post(create_project).get(list_projects))
+        .route("/v1/projects/open", post(ux::open_project))
         .route("/v1/sessions", post(create_session).get(list_sessions))
         .route("/v1/sessions/{id}/events", get(list_session_events))
         .route("/v1/sessions/{id}/turn", post(send_turn))
@@ -1506,5 +1507,63 @@ mod tests {
         })
         .await;
         assert!(end.is_ok(), "socket stayed open after the shell exited");
+    }
+
+    #[tokio::test]
+    async fn open_project_registers_the_git_toplevel_once() {
+        let repo = tempfile::tempdir().unwrap();
+        let data = tempfile::tempdir().unwrap();
+        init_git_repo(repo.path());
+        std::fs::create_dir_all(repo.path().join("src/deep")).unwrap();
+        let adapters_dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../adapters");
+        let state = AppState::new(data.path(), &adapters_dir).expect("app state");
+        let token = state.token.clone();
+        let app = build_router(state);
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let base = format!("http://{}", listener.local_addr().unwrap());
+        tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
+        let client = authed_client(&token);
+        let open = |p: String| {
+            let (c, url) = (client.clone(), format!("{base}/v1/projects/open"));
+            async move {
+                c.post(url)
+                    .json(&serde_json::json!({ "root_path": p }))
+                    .send()
+                    .await
+                    .unwrap()
+            }
+        };
+
+        let first: anvil_protocol::Project = open(repo.path().to_string_lossy().into())
+            .await
+            .json()
+            .await
+            .unwrap();
+        let again: anvil_protocol::Project =
+            open(repo.path().join("src/deep").to_string_lossy().into())
+                .await
+                .json()
+                .await
+                .unwrap();
+        assert_eq!(
+            first.id, again.id,
+            "a subfolder resolves to the same project"
+        );
+        assert!(
+            again
+                .root_path
+                .ends_with(repo.path().file_name().unwrap().to_str().unwrap())
+        );
+
+        assert_eq!(
+            open("/definitely/not/here".into()).await.status(),
+            StatusCode::BAD_REQUEST
+        );
+        let plain = tempfile::tempdir().unwrap();
+        assert_eq!(
+            open(plain.path().to_string_lossy().into()).await.status(),
+            StatusCode::BAD_REQUEST
+        );
+        assert_eq!(open("  ".into()).await.status(), StatusCode::BAD_REQUEST);
     }
 }

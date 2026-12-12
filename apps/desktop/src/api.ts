@@ -127,6 +127,7 @@ export const streamUrl = (): string => {
 }
 
 export const api = {
+  openProject: (root_path: string) => call<Project>('/v1/projects/open', { body: { root_path } }),
   state: () => call<{ projects: Project[]; sessions: Session[] }>('/v1/state'),
   adapters: () => call<{ adapters: AdapterInfo[] }>('/v1/adapters').then((r) => r.adapters),
   approvals: (status?: string) =>

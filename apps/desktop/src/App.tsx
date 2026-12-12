@@ -14,6 +14,63 @@ const TIERS: { id: AutonomyTier; label: string }[] = [
   { id: 'high', label: 'High: commands too' },
 ]
 
+/** Registers a git project by folder path. Shown prominently until the first one exists. */
+function AddProject() {
+  const { projects, setError } = useStore()
+  const [open, setOpen] = useState(false)
+  const [path, setPath] = useState('')
+  const [busy, setBusy] = useState(false)
+  const forced = projects.length === 0
+
+  if (!forced && !open) {
+    return (
+      <Button tone="quiet" icon="plus" onClick={() => setOpen(true)} className="w-full justify-start text-ink-2">
+        Add project
+      </Button>
+    )
+  }
+
+  const add = async () => {
+    if (!path.trim() || busy) return
+    setBusy(true)
+    try {
+      const p = await api.openProject(path)
+      useStore.setState((s) => ({
+        projects: s.projects.some((x) => x.id === p.id) ? s.projects : [...s.projects, p],
+        projectId: s.projectId ?? p.id,
+      }))
+      setPath('')
+      setOpen(false)
+    } catch (e) {
+      setError((e as Error).message)
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  return (
+    <form
+      className="rise space-y-2.5 rounded-lg border border-line bg-canvas p-3"
+      onSubmit={(e) => { e.preventDefault(); void add() }}
+    >
+      <Field label={forced ? 'Add your first project' : 'Project folder'}>
+        <input
+          value={path}
+          onChange={(e) => setPath(e.target.value)}
+          placeholder="/Users/you/dev/my-app"
+          spellCheck={false}
+          className={`${selectClass} mono`}
+        />
+      </Field>
+      <p className="text-xs text-ink-3">A folder inside a git repository. Agents work in a copy; your folder stays untouched until you apply.</p>
+      <div className="flex gap-2">
+        <Button tone="primary" type="submit" disabled={!path.trim() || busy}>{busy ? 'Adding…' : 'Add project'}</Button>
+        {!forced && <Button tone="quiet" type="button" onClick={() => setOpen(false)}>Cancel</Button>}
+      </div>
+    </form>
+  )
+}
+
 function NewSession() {
   const { projects, projectId, openSession, setError } = useStore()
   const [open, setOpen] = useState(false)
@@ -148,6 +205,7 @@ export function App() {
           {nav('specs', 'Specs', 'route')}
         </nav>
 
+        <AddProject />
         <NewSession />
 
         <div className="flex min-h-0 flex-1 flex-col">

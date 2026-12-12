@@ -11,6 +11,19 @@ test.beforeAll(async ({ request }) => {
   expect(res.ok()).toBeTruthy()
 })
 
+test('adds a project from the sidebar and explains a wrong path', async ({ page }) => {
+  await page.goto('/')
+  await expect(page.getByTitle('stream open')).toBeVisible()
+  await page.getByRole('button', { name: 'Add project' }).click()
+  await page.getByPlaceholder('/Users/you/dev/my-app').fill('/definitely/not/a/folder')
+  await page.getByRole('button', { name: 'Add project' }).click()
+  await expect(page.getByRole('alert')).toContainText('is not a folder')
+
+  await page.getByPlaceholder('/Users/you/dev/my-app').fill(repo)
+  await page.getByRole('button', { name: 'Add project' }).click()
+  await expect(page.getByPlaceholder('/Users/you/dev/my-app')).toBeHidden()
+})
+
 test('runs a spec diamond wave by wave from the Specs view', async ({ page }) => {
   await page.goto('/')
   await expect(page.getByTitle('stream open')).toBeVisible()

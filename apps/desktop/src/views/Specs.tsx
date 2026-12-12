@@ -134,7 +134,7 @@ export function Specs() {
   if (projects.length === 0) {
     return (
       <Empty icon="route">
-        No project yet. Run <code>anvil ask</code> or <code>anvil spec list</code> in a git folder to register one.
+        No project yet. Use “Add your first project” in the sidebar.
       </Empty>
     )
   }
