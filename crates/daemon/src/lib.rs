@@ -1723,4 +1723,35 @@ mod tests {
             StatusCode::NOT_FOUND
         );
     }
+
+    #[tokio::test]
+    async fn the_app_origin_may_rename_and_remove_projects() {
+        let data = tempfile::tempdir().unwrap();
+        let adapters_dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../adapters");
+        let state = AppState::new(data.path(), &adapters_dir).expect("app state");
+        let app = build_router(state);
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let base = format!("http://{}", listener.local_addr().unwrap());
+        tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
+        for method in ["PATCH", "DELETE"] {
+            let res = reqwest::Client::new()
+                .request(reqwest::Method::OPTIONS, format!("{base}/v1/projects/x"))
+                .header("origin", "tauri://localhost")
+                .header("access-control-request-method", method)
+                .header(
+                    "access-control-request-headers",
+                    "authorization,content-type",
+                )
+                .send()
+                .await
+                .unwrap();
+            let allowed = res
+                .headers()
+                .get("access-control-allow-methods")
+                .and_then(|v| v.to_str().ok())
+                .unwrap_or("")
+                .to_string();
+            assert!(allowed.contains(method), "{method} not allowed: {allowed}");
+        }
+    }
 }
