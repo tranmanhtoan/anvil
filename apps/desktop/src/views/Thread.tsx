@@ -65,7 +65,7 @@ function EventRow({ e }: { e: SessionEvent }) {
         <div className="num flex items-center gap-3 pt-1 text-xs text-ink-3">
           <span className="h-px flex-1 bg-line" aria-hidden />
           <span>
-            {started ? 'session started' : 'turn complete'}{files.length ? ` · ${files.length} file(s): ${files.slice(0, 4).join(', ')}` : ''}
+            {started ? 'session started' : p.phase === 'discarded' ? 'session discarded' : p.phase === 'applied' ? 'applied to your project' : 'turn complete'}{files.length ? ` · ${files.length} file(s): ${files.slice(0, 4).join(', ')}` : ''}
             {e.shadow_sha && <span className="mono ml-2">{shortSha(e.shadow_sha)}</span>}
           </span>
           <span className="h-px flex-1 bg-line" aria-hidden />
@@ -100,6 +100,8 @@ export function Thread() {
   const [tab, setTab] = useState<'conversation' | 'changes' | 'terminal'>('conversation')
   const [applyFiles, setApplyFiles] = useState<string[] | null>(null)
   const [applying, setApplying] = useState(false)
+  const [discardOpen, setDiscardOpen] = useState(false)
+  const [discarded, setDiscarded] = useState(false)
   const [applied, setApplied] = useState<{ files: string[]; root: string } | null>(null)
   const bottom = useRef<HTMLDivElement>(null)
 
@@ -110,6 +112,8 @@ export function Thread() {
     setSending(false)
     setApplyFiles(null)
     setApplied(null)
+    setDiscardOpen(false)
+    setDiscarded(false)
   }, [sessionId])
 
   const draft = session ? drafts[session.id] : undefined
@@ -177,6 +181,19 @@ export function Thread() {
     }
   }
 
+  const doDiscard = async () => {
+    setApplying(true)
+    try {
+      await api.discard(session.id)
+      setDiscardOpen(false)
+      setDiscarded(true)
+    } catch (e) {
+      setError((e as Error).message)
+    } finally {
+      setApplying(false)
+    }
+  }
+
   const rewind = async (sha: string) => {
     if (!window.confirm(`Restore the sandbox to checkpoint ${shortSha(sha)}? Later changes stay recoverable.`)) return
     try {
@@ -199,7 +216,11 @@ export function Thread() {
             <span className="mono ml-auto max-w-[32%] truncate text-xs text-ink-3" title={session.worktree_path}>
               {session.worktree_path}
             </span>
-            <Button tone="primary" icon="check" disabled={closed || session.status === 'running'} onClick={() => void askApply()}
+            <Button tone="quiet" icon="x" disabled={closed || session.status === 'running'} onClick={() => { setApplyFiles(null); setDiscardOpen(true) }}
+              title="Throw this session's work away; nothing reaches your project">
+              Discard
+            </Button>
+            <Button tone="primary" icon="check" disabled={closed || session.status === 'running'} onClick={() => { setDiscardOpen(false); void askApply() }}
               title="Copy this session's changes into your project folder (uncommitted)">
               Apply to project
             </Button>
@@ -234,6 +255,24 @@ export function Thread() {
             <Button tone="primary" icon="check" disabled={applying} onClick={() => void doApply()}>{applying ? 'Applying…' : 'Apply'}</Button>
             <Button tone="quiet" disabled={applying} onClick={() => setApplyFiles(null)}>Cancel</Button>
           </div>
+        </div>
+      )}
+      {discardOpen && (
+        <div role="dialog" aria-label="Discard session" className="rise border-b border-line bg-bad-soft px-5 py-3 text-[13.5px]">
+          <p className="font-semibold">Discard this session?</p>
+          <p className="mt-1 text-xs text-ink-2">
+            Its sandbox copy and checkpoints are deleted. Nothing is applied to {project?.root_path ?? 'your project'}. This cannot be undone.
+          </p>
+          <div className="mt-2.5 flex gap-2">
+            <Button tone="danger" icon="x" disabled={applying} onClick={() => void doDiscard()}>{applying ? 'Discarding…' : 'Discard session'}</Button>
+            <Button tone="quiet" disabled={applying} onClick={() => setDiscardOpen(false)}>Keep it</Button>
+          </div>
+        </div>
+      )}
+      {discarded && (
+        <div role="status" className="rise flex items-start gap-2.5 border-b border-line bg-sunken px-5 py-3 text-[13.5px] text-ink-2">
+          <Icon name="check" size={17} className="mt-0.5" />
+          <span>Session discarded. Nothing was applied to your project.</span>
         </div>
       )}
       {applied && (

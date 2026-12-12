@@ -11,6 +11,7 @@ use anvil_protocol::{
 use anvil_worktree::WorktreeError;
 use axum::Json;
 use axum::extract::{Path as AxumPath, Query, State};
+use axum::http::StatusCode;
 use serde::Deserialize;
 use serde_json::json;
 
@@ -280,6 +281,47 @@ pub(crate) async fn apply_session(
         files,
         applied: true,
     }))
+}
+
+/// `POST /v1/sessions/{id}/discard`: throws the session's work away. Removes the sandbox
+/// copy, its branch and its shadow store; nothing reaches the user's project. The session
+/// becomes `done`, like after `apply`, so it cannot take further turns.
+pub(crate) async fn discard_session(
+    State(state): State<AppState>,
+    AxumPath(id): AxumPath<String>,
+) -> Result<StatusCode, ApiError> {
+    let session = state.store.get_session(&id)?;
+    match session.status {
+        SessionStatus::Done => {
+            return Err(ApiError::Conflict("session is already closed".into()));
+        }
+        SessionStatus::Running => {
+            return Err(ApiError::Conflict(
+                "a turn is still running in this session; wait for it to finish".into(),
+            ));
+        }
+        _ => {}
+    }
+    let project = state.store.get_project(&session.project_id)?;
+    state.worktrees.remove(
+        Path::new(&project.root_path),
+        Path::new(&session.worktree_path),
+    )?;
+    let ev = state.store.append_event(
+        &session.id,
+        EventKind::TurnComplete,
+        json!({ "phase": "discarded" }),
+        None,
+    )?;
+    state.emit(AgUiFrame::SessionEvent { event: ev });
+    state
+        .store
+        .update_session_status(&session.id, SessionStatus::Done)?;
+    state.emit(AgUiFrame::SessionStatusChanged {
+        session_id: session.id,
+        status: SessionStatus::Done,
+    });
+    Ok(StatusCode::NO_CONTENT)
 }
 
 /// `GET /v1/sessions/{id}/diff`: the session's changes against the user's HEAD, for review.

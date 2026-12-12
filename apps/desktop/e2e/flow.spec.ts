@@ -103,6 +103,29 @@ test('applies the agent’s changes to the project folder after showing which fi
   await expect(page.getByRole('button', { name: 'Apply to project' })).toBeDisabled()
 })
 
+test('discards a session without touching the project folder', async ({ page }) => {
+  await page.goto('/')
+  await expect(page.getByTitle('stream open')).toBeVisible()
+  await page.getByRole('button', { name: 'New session' }).click()
+  await page.getByRole('button', { name: 'Create' }).click()
+  await page.getByPlaceholder(/What should the agent do/).fill('write:discarded-by-e2e.txt:nope')
+  await page.getByRole('button', { name: 'Send' }).click()
+  await expect(page.getByText(/turn complete · 1 file/)).toBeVisible()
+
+  await page.getByRole('button', { name: 'Discard', exact: true }).click()
+  const dialog = page.getByRole('dialog', { name: 'Discard session' })
+  await expect(dialog).toContainText('cannot be undone')
+  // "Keep it" backs out without doing anything.
+  await dialog.getByRole('button', { name: 'Keep it' }).click()
+  await expect(dialog).toBeHidden()
+
+  await page.getByRole('button', { name: 'Discard', exact: true }).click()
+  await page.getByRole('button', { name: 'Discard session' }).click()
+  await expect(page.getByRole('status')).toContainText('Session discarded')
+  await expect(page.getByPlaceholder(/This session was applied/)).toBeDisabled()
+  expect(existsSync(join(repo, 'discarded-by-e2e.txt'))).toBe(false)
+})
+
 test('forks a session from a checkpoint and carries the goal to the new agent', async ({ page }) => {
   await page.goto('/')
   await expect(page.getByTitle('stream open')).toBeVisible()

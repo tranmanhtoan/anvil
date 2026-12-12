@@ -216,6 +216,7 @@ pub fn build_router(state: AppState) -> Router {
         .route("/v1/sessions/{id}/fork", post(fork_session))
         .route("/v1/sessions/{id}/apply", post(ux::apply_session))
         .route("/v1/sessions/{id}/diff", get(ux::session_diff))
+        .route("/v1/sessions/{id}/discard", post(ux::discard_session))
         .route("/v1/sessions/{id}/terminal", get(terminal::terminal))
         .route(
             "/v1/settings",
@@ -1565,5 +1566,88 @@ mod tests {
             StatusCode::BAD_REQUEST
         );
         assert_eq!(open("  ".into()).await.status(), StatusCode::BAD_REQUEST);
+    }
+
+    #[tokio::test]
+    async fn discard_removes_the_sandbox_and_leaves_the_project_alone() {
+        let repo = tempfile::tempdir().unwrap();
+        let data = tempfile::tempdir().unwrap();
+        init_git_repo(repo.path());
+        let adapters_dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../adapters");
+        let state = AppState::new(data.path(), &adapters_dir).expect("app state");
+        let token = state.token.clone();
+        let app = build_router(state);
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let base = format!("http://{}", listener.local_addr().unwrap());
+        tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
+        let client = authed_client(&token);
+        let root = repo.path().to_string_lossy().to_string();
+
+        let ask: anvil_protocol::AskResponse = client
+            .post(format!("{base}/v1/ask"))
+            .json(&anvil_protocol::AskRequest {
+                root_path: root.clone(),
+                prompt: "write:scratch.txt:throwaway\n".into(),
+                engine_id: Some("mock".into()),
+                new_session: false,
+            })
+            .send()
+            .await
+            .unwrap()
+            .json()
+            .await
+            .unwrap();
+        let wt = Path::new(&ask.session.worktree_path).to_path_buf();
+        assert!(wt.join("scratch.txt").exists());
+
+        let res = client
+            .post(format!("{base}/v1/sessions/{}/discard", ask.session.id))
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(res.status(), StatusCode::NO_CONTENT);
+        assert!(!wt.exists(), "the sandbox copy is gone");
+        assert!(
+            !repo.path().join("scratch.txt").exists(),
+            "nothing reached the project"
+        );
+        let after: Vec<anvil_protocol::Session> = client
+            .get(format!("{base}/v1/sessions"))
+            .send()
+            .await
+            .unwrap()
+            .json()
+            .await
+            .unwrap();
+        assert_eq!(
+            after
+                .iter()
+                .find(|s| s.id == ask.session.id)
+                .unwrap()
+                .status,
+            anvil_protocol::SessionStatus::Done
+        );
+        // A closed session takes no more turns, discards or applies.
+        for path in ["discard", "apply"] {
+            let again = client
+                .post(format!("{base}/v1/sessions/{}/{path}", ask.session.id))
+                .send()
+                .await
+                .unwrap();
+            assert_eq!(again.status(), StatusCode::CONFLICT, "{path}");
+        }
+        let turn = client
+            .post(format!("{base}/v1/sessions/{}/turn", ask.session.id))
+            .json(&serde_json::json!({ "prompt": "hi" }))
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(turn.status(), StatusCode::CONFLICT);
+        let unknown = client
+            .post(format!("{base}/v1/sessions/nope/discard"))
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(unknown.status(), StatusCode::NOT_FOUND);
     }
 }

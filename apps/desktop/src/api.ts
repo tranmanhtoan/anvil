@@ -111,6 +111,7 @@ async function call<T>(path: string, init?: { method?: string; body?: unknown })
     const body = (await res.json().catch(() => ({}))) as { error?: string }
     throw new ApiError(res.status, body.error ?? `${res.status} ${res.statusText}`)
   }
+  if (res.status === 204) return undefined as T
   return (await res.json()) as T
 }
 
@@ -143,6 +144,7 @@ export const api = {
       body: { target_engine_id, goal, from_sha, dead_ends },
     }),
   apply: (sessionId: string) => call<{ files: string[]; applied: boolean }>(`/v1/sessions/${sessionId}/apply`, { body: {} }),
+  discard: (sessionId: string) => call<void>(`/v1/sessions/${sessionId}/discard`, { body: {} }),
   sendTurn: (sessionId: string, prompt: string) => call<unknown>(`/v1/sessions/${sessionId}/turn`, { body: { prompt } }),
   rewind: (sessionId: string, target_sha: string) => call<unknown>(`/v1/sessions/${sessionId}/rewind`, { body: { target_sha } }),
   specs: (project_id: string) => call<SpecsResponse>(`/v1/specs?project_id=${project_id}`),
