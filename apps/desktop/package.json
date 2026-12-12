@@ -9,8 +9,8 @@
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
     "e2e": "cargo build -q -p anvil-daemon --manifest-path ../../Cargo.toml && playwright test",
-    "tauri": "tauri",
-    "shell:check": "cargo check --manifest-path src-tauri/Cargo.toml"
+    "tauri": "node scripts/tauri.mjs",
+    "shell:check": "node scripts/prepare-sidecar.mjs && cargo check --manifest-path src-tauri/Cargo.toml"
   },
   "dependencies": {
     "@tauri-apps/api": "^2.13.0",
