@@ -77,13 +77,13 @@ fn render(step: &Step, n: usize, wire: WireKind) -> String {
                 ev.push(("message", json!({"choices":[{"delta":{"tool_calls":[{"index":i,"id":id,"function":{"name":c.0,"arguments":a1}}]}}]})));
                 ev.push(("message", json!({"choices":[{"delta":{"tool_calls":[{"index":i,"function":{"arguments":a2}}]}}]})));
             }
-            ev.push(("message", json!({"choices":[],"usage":{"prompt_tokens":10,"completion_tokens":5}})));
+            ev.push(("message", json!({"choices":[],"usage":{"prompt_tokens":10,"completion_tokens":5,"prompt_tokens_details":{"cached_tokens":4}}})));
             let mut out = sse(&ev);
             out.push_str("data: [DONE]\n\n");
             out
         }
         WireKind::Anthropic => {
-            ev.push(("message_start", json!({"type":"message_start","message":{"usage":{"input_tokens":10}}})));
+            ev.push(("message_start", json!({"type":"message_start","message":{"usage":{"input_tokens":10,"cache_read_input_tokens":4}}})));
             let mut idx = 0;
             if !step.text.is_empty() {
                 ev.push(("content_block_start", json!({"type":"content_block_start","index":idx,"content_block":{"type":"text","text":""}})));
@@ -221,6 +221,7 @@ async fn read_edit_finish_modifies_the_worktree_and_keeps_the_prefix_byte_identi
         assert!(results[0].2.contains("src/lib.rs:1: fn old_name() {}"));
         assert!(results[1].2.contains(&format!("1#{}| fn old_name() {{}}", line_hash("fn old_name() {}"))));
         assert!(results[3].2.contains("checked") && results[3].2.contains("exit code 0"));
+        assert_eq!((out.usage.input_tokens, out.usage.output_tokens, out.usage.cached_tokens), (50, 25, 20), "{wire:?}");
         let last = out.events.last().unwrap();
         assert_eq!((last.kind, last.payload["final"].as_bool(), last.payload["text"].as_str()), (EventKind::TextDelta, Some(true), Some("renamed")));
 

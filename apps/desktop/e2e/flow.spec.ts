@@ -119,4 +119,7 @@ test('approves a gated tool call from the Inbox with the keyboard', async ({ pag
   // The turn resumes and the agent finishes.
   await page.getByRole('button', { name: /local/ }).first().click()
   await expect(page.getByText('wrote e2e.txt', { exact: true })).toBeVisible()
+
+  // The dock shows the tokens the scripted model reported (2 calls x 1 in, 1 out).
+  await expect(page.getByText('2 in · 2 out')).toBeVisible()
 })

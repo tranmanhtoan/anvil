@@ -167,10 +167,20 @@ pub struct EmittedEvent {
     pub payload: Value,
 }
 
+/// Tokens a turn used, when the engine reports them (0 otherwise).
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct TokenUsage {
+    pub input_tokens: u64,
+    pub output_tokens: u64,
+    /// Part of `input_tokens` the server served from its prompt (KV) cache.
+    pub cached_tokens: u64,
+}
+
 #[derive(Debug, Clone)]
 pub struct TurnOutput {
     pub events: Vec<EmittedEvent>,
     pub cost_usd: f64,
+    pub usage: TokenUsage,
 }
 
 #[async_trait]
@@ -255,6 +265,7 @@ impl EngineAdapter for MockReplayAdapter {
         Ok(TurnOutput {
             events,
             cost_usd: 0.0,
+            usage: TokenUsage::default(),
         })
     }
 }

@@ -93,6 +93,8 @@ pub struct ToolCallRecord {
 pub struct Usage {
     pub input_tokens: u64,
     pub output_tokens: u64,
+    /// Prompt tokens the server reported as cache hits (0 when it does not say).
+    pub cached_tokens: u64,
 }
 
 #[derive(Debug, Clone, Default)]
@@ -254,6 +256,8 @@ impl Accumulator {
         if let Some(u) = v.get("usage").filter(|u| u.is_object()) {
             self.usage.input_tokens = u["prompt_tokens"].as_u64().unwrap_or(self.usage.input_tokens);
             self.usage.output_tokens = u["completion_tokens"].as_u64().unwrap_or(self.usage.output_tokens);
+            self.usage.cached_tokens =
+                u["prompt_tokens_details"]["cached_tokens"].as_u64().unwrap_or(self.usage.cached_tokens);
         }
         let delta = &v["choices"][0]["delta"];
         if let Some(t) = delta["content"].as_str() {
@@ -291,7 +295,9 @@ impl Accumulator {
                 return Err(HarnessError::Model(v["error"]["message"].as_str().unwrap_or("model error").to_string()));
             }
             Some("message_start") => {
-                self.usage.input_tokens = v["message"]["usage"]["input_tokens"].as_u64().unwrap_or(0);
+                let u = &v["message"]["usage"];
+                self.usage.input_tokens = u["input_tokens"].as_u64().unwrap_or(0);
+                self.usage.cached_tokens = u["cache_read_input_tokens"].as_u64().unwrap_or(0);
             }
             Some("message_delta") => {
                 self.usage.output_tokens = v["usage"]["output_tokens"].as_u64().unwrap_or(self.usage.output_tokens);
@@ -514,21 +520,21 @@ mod tests {
             json!({"choices":[{"delta":{"content":"Hel"}}]}),
             json!({"choices":[{"delta":{"content":"lo","tool_calls":[{"index":0,"id":"c9","function":{"name":"read_file","arguments":"{\"pa"}}]}}]}),
             json!({"choices":[{"delta":{"tool_calls":[{"index":0,"function":{"arguments":"th\":\"a\"}"}}]}}]}),
-            json!({"usage":{"prompt_tokens":10,"completion_tokens":4},"choices":[]}),
+            json!({"usage":{"prompt_tokens":10,"completion_tokens":4,"prompt_tokens_details":{"cached_tokens":6}},"choices":[]}),
         ] {
             a.feed_openai(&v).unwrap();
         }
         let r = a.finish();
         assert_eq!(r.text, "<think>\nhmm\n</think>\nHello");
         assert_eq!(r.calls, [RawCall { id: "c9".into(), name: "read_file".into(), arguments: "{\"path\":\"a\"}".into() }]);
-        assert_eq!(r.usage, Usage { input_tokens: 10, output_tokens: 4 });
+        assert_eq!(r.usage, Usage { input_tokens: 10, output_tokens: 4, cached_tokens: 6 });
     }
 
     #[test]
     fn anthropic_accumulator_handles_blocks_and_errors() {
         let mut a = Accumulator::default();
         for v in [
-            json!({"type":"message_start","message":{"usage":{"input_tokens":7}}}),
+            json!({"type":"message_start","message":{"usage":{"input_tokens":7,"cache_read_input_tokens":5}}}),
             json!({"type":"content_block_start","index":0,"content_block":{"type":"text"}}),
             json!({"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":"ok"}}),
             json!({"type":"content_block_start","index":1,"content_block":{"type":"tool_use","id":"t1","name":"finish_task"}}),
@@ -541,7 +547,7 @@ mod tests {
         let r = a.finish();
         assert_eq!(r.text, "ok");
         assert_eq!(r.calls[0].arguments, "{\"summary\":\"done\"}");
-        assert_eq!(r.usage, Usage { input_tokens: 7, output_tokens: 3 });
+        assert_eq!(r.usage, Usage { input_tokens: 7, output_tokens: 3, cached_tokens: 5 });
         assert!(Accumulator::default().feed_anthropic(&json!({"type":"error","error":{"message":"overloaded"}})).is_err());
     }
 }

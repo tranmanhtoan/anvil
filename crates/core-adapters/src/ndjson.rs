@@ -155,7 +155,7 @@ impl EngineAdapter for NdjsonAdapter {
         match (timed, outcome) {
             (Err(_), _) => Err(AdapterError::Execution("claude turn timed out".into())),
             (Ok(Err(e)), _) => Err(e.into()),
-            (Ok(Ok(())), Some(Ok(cost_usd))) => Ok(TurnOutput { events, cost_usd }),
+            (Ok(Ok(())), Some(Ok(cost_usd))) => Ok(TurnOutput { events, cost_usd, usage: Default::default() }),
             (Ok(Ok(())), Some(Err(msg))) => Err(AdapterError::Execution(msg)),
             (Ok(Ok(())), None) => Err(AdapterError::Execution(format!(
                 "stream ended without a result message. stderr: {}",

@@ -36,3 +36,29 @@ export function lastPrompt(events: SessionEvent[]): string {
   }
   return ''
 }
+
+export interface UsageSummary {
+  input: number
+  output: number
+  /** Share of the last turn's prompt tokens served from the server's KV cache (0-100), or null if unreported. */
+  cachePercent: number | null
+}
+
+/** Sums the token usage engines reported on `turn_complete`; null when none did. */
+export function usageSummary(events: SessionEvent[]): UsageSummary | null {
+  let input = 0
+  let output = 0
+  let last: { input: number; cached: number } | null = null
+  for (const e of events) {
+    const u = e.kind === 'turn_complete' ? (e.payload.usage as Record<string, number> | undefined) : undefined
+    if (!u || !(u.input_tokens || u.output_tokens)) continue
+    input += u.input_tokens ?? 0
+    output += u.output_tokens ?? 0
+    last = { input: u.input_tokens ?? 0, cached: u.cached_tokens ?? 0 }
+  }
+  if (!last) return null
+  const reported = last.input > 0 && last.cached > 0
+  return { input, output, cachePercent: reported ? Math.round((last.cached / last.input) * 100) : null }
+}
+
+export const compactCount = (n: number): string => (n >= 1000 ? `${(n / 1000).toFixed(1)}k` : String(n))

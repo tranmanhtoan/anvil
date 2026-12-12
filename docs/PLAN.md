@@ -95,7 +95,7 @@
 ### Milestone 4: Mission Control UI — Web + Tauri v2 Desktop (`apps/desktop`) — **[DONE (code); Tauri shell built but not launched/bundled here]**
 - [x] Scaffold `apps/desktop` with `pnpm` + React 19 + TypeScript + Vite + Tailwind CSS 4 + Zustand + `@xterm/xterm` (runs immediately as a browser Web App against `anvild` on `http://127.0.0.1:7700` AND wraps cleanly in Tauri v2!).
 - [x] Build AG-UI SSE client store (`useAnvilStore`) consuming `/v1/stream` (`STATE_SNAPSHOT`, live `SESSION_EVENT`, `APPROVAL_REQUESTED`).
-- [x] Implement the 5 *(done: 1 Attention Inbox, 2 Spec Wave board, 3 Session thread, 4 Diff viewer with inline comment routing, Cmd/Ctrl+K palette; view 5 dock with time-machine slider, rewind, fork to another engine and cost meter. PTY terminal tab. Left: KV-cache meter (no token usage in events), `/handoff` command)* **Spec & Mission Control Hybrid** views:
+- [x] Implement the 5 *(done: 1 Attention Inbox, 2 Spec Wave board, 3 Session thread, 4 Diff viewer with inline comment routing, Cmd/Ctrl+K palette; view 5 dock with time-machine slider, rewind, fork to another engine and cost meter. PTY terminal tab. token/KV-cache meter. Left: `/handoff` command)* **Spec & Mission Control Hybrid** views:
   1. **Attention Inbox** (priority-sorted approvals, stall alerts, budget warnings, keyboard shortcuts `Cmd/Ctrl+K`, `A` approve, `D` deny).
   2. **Spec Wave DAG View** (visualizing `.kiro/specs/` tasks, engine picker per wave, 1-click wave launch).
   3. **Focused Session Thread** (streaming tool calls, thinking blocks, `/handoff`, `/fork`, engine switcher).

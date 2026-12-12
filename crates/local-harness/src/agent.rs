@@ -80,6 +80,7 @@ pub async fn run_agent(
         let reply = client.complete(&prefix.system, &prefix.tools, &history).await?;
         usage.input_tokens += reply.usage.input_tokens;
         usage.output_tokens += reply.usage.output_tokens;
+        usage.cached_tokens += reply.usage.cached_tokens;
 
         let (text, calls) = if reply.calls.is_empty() {
             extract_embedded_calls(&reply.text)

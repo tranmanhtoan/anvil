@@ -498,7 +498,15 @@ async fn send_turn(
             let done_ev = state.store.append_event(
                 &session.id,
                 EventKind::TurnComplete,
-                json!({ "changed_files": changed, "cost_usd": output.cost_usd }),
+                json!({
+                    "changed_files": changed,
+                    "cost_usd": output.cost_usd,
+                    "usage": {
+                        "input_tokens": output.usage.input_tokens,
+                        "output_tokens": output.usage.output_tokens,
+                        "cached_tokens": output.usage.cached_tokens,
+                    },
+                }),
                 Some(&post_sha),
             )?;
             state.emit(AgUiFrame::SessionEvent {

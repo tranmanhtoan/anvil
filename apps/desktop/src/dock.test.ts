@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import type { SessionEvent } from './api'
-import { checkpoints, handoffPrompt, lastPrompt } from './dock'
+import { checkpoints, compactCount, handoffPrompt, lastPrompt, usageSummary } from './dock'
 
 const ev = (seq: number, kind: SessionEvent['kind'], payload: Record<string, unknown>, sha: string | null = null): SessionEvent => ({
   seq, session_id: 's', kind, payload, shadow_sha: sha, created_at: '2026-01-01T00:00:00Z',
@@ -36,5 +36,26 @@ describe('dock helpers', () => {
     expect(p).toContain('handed over from kiro. Goal: fix login')
     expect(p).toContain('Files changed so far: a.rs, b.rs.')
     expect(p).toContain('did not work: patching the cache')
+  })
+})
+
+describe('usageSummary', () => {
+  const done = (seq: number, usage?: Record<string, number>) => ev(seq, 'turn_complete', usage ? { usage } : {}, `sha${seq}`)
+
+  it('sums reported usage and takes the cache share from the last turn', () => {
+    const s = usageSummary([
+      done(1, { input_tokens: 1000, output_tokens: 50, cached_tokens: 0 }),
+      done(2, { input_tokens: 2000, output_tokens: 150, cached_tokens: 1500 }),
+    ])
+    expect(s).toEqual({ input: 3000, output: 200, cachePercent: 75 })
+  })
+
+  it('is null when no engine reported tokens and has no cache share when unreported', () => {
+    expect(usageSummary([done(1), done(2, { input_tokens: 0, output_tokens: 0, cached_tokens: 0 })])).toBeNull()
+    expect(usageSummary([done(1, { input_tokens: 10, output_tokens: 1, cached_tokens: 0 })])?.cachePercent).toBeNull()
+  })
+
+  it('formats counts compactly', () => {
+    expect([compactCount(950), compactCount(12345)]).toEqual(['950', '12.3k'])
   })
 })

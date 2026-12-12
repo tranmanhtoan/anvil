@@ -207,7 +207,7 @@ impl EngineAdapter for AcpAdapter {
         match res {
             Err(_) => Err(AdapterError::Execution("ACP turn timed out".into())),
             Ok(Err(e)) => Err(e),
-            Ok(Ok(_stop)) => Ok(TurnOutput { events: h.events, cost_usd: 0.0 }),
+            Ok(Ok(_stop)) => Ok(TurnOutput { events: h.events, cost_usd: 0.0, usage: Default::default() }),
         }
     }
 }

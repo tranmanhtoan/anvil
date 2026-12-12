@@ -3,7 +3,7 @@
 use std::sync::Arc;
 use std::time::Duration;
 
-use anvil_adapters::{AdapterError, AdapterResult, EngineAdapter, TurnInput, TurnOutput};
+use anvil_adapters::{AdapterError, AdapterResult, EngineAdapter, TokenUsage, TurnInput, TurnOutput};
 use anvil_broker::Broker;
 use anvil_sandbox::SandboxPolicy;
 use async_trait::async_trait;
@@ -101,7 +101,15 @@ impl EngineAdapter for LocalAdapter {
             tier: input.autonomy_tier,
         };
         let run = run_agent(&client, &env, &prefix, user_message, &self.cfg.limits).await?;
-        Ok(TurnOutput { events: run.events, cost_usd: 0.0 })
+        Ok(TurnOutput {
+            events: run.events,
+            cost_usd: 0.0,
+            usage: TokenUsage {
+                input_tokens: run.usage.input_tokens,
+                output_tokens: run.usage.output_tokens,
+                cached_tokens: run.usage.cached_tokens,
+            },
+        })
     }
 }
 

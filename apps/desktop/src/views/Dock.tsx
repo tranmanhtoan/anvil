@@ -1,10 +1,11 @@
 import { useEffect, useMemo, useState } from 'react'
 import { type AdapterInfo, type Session, type SessionEvent, api } from '../api'
-import { checkpoints, handoffPrompt, lastPrompt } from '../dock'
+import { checkpoints, compactCount, handoffPrompt, lastPrompt, usageSummary } from '../dock'
 import { useStore } from '../store'
 import { Button, shortSha } from '../ui'
 
-function CostMeter({ session, turns }: { session: Session; turns: number }) {
+function CostMeter({ session, events, turns }: { session: Session; events: SessionEvent[]; turns: number }) {
+  const usage = usageSummary(events)
   const limit = session.budget_limit_usd
   const pct = limit ? Math.min(100, (session.spent_usd / limit) * 100) : 0
   return (
@@ -16,6 +17,12 @@ function CostMeter({ session, turns }: { session: Session; turns: number }) {
         </span>
       ) : null}
       <span>{turns} turn(s)</span>
+      {usage && (
+        <span title="Tokens the engine reported. Cache = share of the last prompt served from the server's KV cache (only when the server reports it).">
+          {compactCount(usage.input)} in · {compactCount(usage.output)} out
+          {usage.cachePercent !== null && ` · cache ${usage.cachePercent}%`}
+        </span>
+      )}
     </div>
   )
 }
@@ -112,7 +119,7 @@ export function Dock({ session, events, onRewind }: { session: Session; events: 
         </form>
       )}
 
-      <CostMeter session={session} turns={turns} />
+      <CostMeter session={session} events={events} turns={turns} />
     </div>
   )
 }

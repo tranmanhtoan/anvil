@@ -211,7 +211,7 @@ impl EngineAdapter for CodexAdapter {
             Err(_) => Err(AdapterError::Execution("Codex turn timed out".into())),
             Ok(Err(e)) => Err(e),
             Ok(Ok(())) => match h.done {
-                Some(Ok(())) => Ok(TurnOutput { events: h.events, cost_usd: 0.0 }),
+                Some(Ok(())) => Ok(TurnOutput { events: h.events, cost_usd: 0.0, usage: Default::default() }),
                 Some(Err(m)) => Err(AdapterError::Execution(m)),
                 None => Err(AdapterError::Execution("turn did not complete".into())),
             },

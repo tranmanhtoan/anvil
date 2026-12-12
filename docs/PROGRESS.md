@@ -26,7 +26,7 @@
 
 ## Exact Next Task to Pick Up
 1. **Validate for real:** `local` engine on a real model (see M3.2 notes), launch the Tauri shell (`cd apps/desktop && pnpm tauri dev`) and click through it, run kiro/claude/codex runners against the real CLIs.
-1b. **Small gaps:** KV-cache meter (emit token usage from `local-harness`), `anvild` sidecar bundling for `tauri build`, code signing, `cargo fmt`.
+1b. **Small gaps:** `anvild` sidecar bundling for `tauri build`, code signing.
 2. **Validate `local` on a real model** (see M3.2 notes: the one live run did not finish), then **M4 Mission Control UI** (`apps/desktop`); or
 3. **M2.3b remainder:** Rovo `http_sse` runner once its API is documented (waiting on the user / Atlassian docs).
 3. Known M2.4 gap to close first if specs matter: upstream task changes are not merged into a dependent task's worktree (see notes).
@@ -40,7 +40,8 @@ M4 `apps/desktop` notes (React 19, Vite, Tailwind 4, Zustand, Vitest, Playwright
 - Tauri shell (`apps/desktop/src-tauri`, own Cargo project outside the workspace so the main CI needs no webview toolchain): `daemon_info` command attaches to `anvild` on 127.0.0.1:7700 or starts it (binary next to the app, else PATH; killed on exit only if the shell started it) and returns URL + token; the UI then uses absolute URLs (`setBase`). Approval requests raise a desktop notification (`tauri-plugin-notification`). CORS and the terminal Origin check already allow `tauri://localhost`. Placeholder icons are generated. Verified: `cargo check`/`build`/`clippy` pass, UI builds. NOT verified: running the window, notification permission flow, CSP against a real daemon, `tauri build` bundling (the `anvild` sidecar is not bundled yet), Windows/Linux.
 - Daemon changes made for the UI: new AG-UI frame `SESSION_CREATED` (before this the UI only learned about new sessions on reload); `AppState::new` now makes `--data-dir` absolute (a relative one broke shadow-git with "must be run in a work tree"; found by the E2E run).
 - Tests: `pnpm test` (Vitest, 16, Playwright 5), `pnpm e2e` (builds `anvild`, then Playwright on isolated ports: daemon 7790, scripted OpenAI-style model server 7791, Vite 5190, data in `apps/desktop/.e2e/`). The E2E runs the `local` engine through the real daemon against the scripted model: low tier write → Inbox badge → palette → `a` → turn finishes. CI has a `ui` job running typecheck, test, build and e2e on Linux.
-- Not done: KV-cache meter, a `/handoff` command, a token prompt for non-proxy browser use, accessibility pass, visual design review. `cargo fmt --all -- --check` (part of CI `test`) already fails on ~390 hunks across the Rust code; nothing was reformatted.
+- Token meter: `TurnOutput.usage` (`TokenUsage { input, output, cached }`, 0 for engines that do not report; only `local-harness` fills it, from OpenAI `usage` incl. `prompt_tokens_details.cached_tokens` or Anthropic `cache_read_input_tokens`) is stored in the `turn_complete` payload; the dock shows totals and the last turn's cache share. Ollama's OpenAI endpoint reports no cached count, so no cache % there.
+- Not done: a `/handoff` command, a token prompt for non-proxy browser use, accessibility pass, visual design review. `cargo fmt --all -- --check` (part of CI `test`) already fails on ~390 hunks across the Rust code; nothing was reformatted.
 
 M3.2 `local-harness` notes (crate `anvil-local-harness`, engine `local`, wired in `anvild` for `transport = "builtin_local"`):
 - Config comes from env: `ANVIL_LOCAL_BASE_URL` (default `http://127.0.0.1:11434/v1`), `ANVIL_LOCAL_MODEL` (default: first model the server lists), `ANVIL_LOCAL_WIRE` (`openai` | `anthropic`), `ANVIL_LOCAL_API_KEY`, `ANVIL_LOCAL_NUM_CTX`. OpenAI wire base ends in `/v1`; Anthropic wire uses the server root (`/v1/messages`).
@@ -107,6 +108,7 @@ M2.1 notes for the next agent:
 
 ---
 ## Verified Milestone Log
+- **Token usage + dock meter (2026-12-11):** `TurnOutput.usage`, harness captures tokens/cache hits on both wires, `turn_complete.usage`, dock meter; 19 Vitest, 5 Playwright, 116 Rust tests green.
 - **M4 terminal + Tauri shell (2026-12-11):** PTY WebSocket endpoint with token/origin checks, xterm tab, Tauri v2 shell (compiled, not launched); +1 Rust test, +1 Playwright test.
 - **M4 dock + fork (2026-12-11):** time-machine slider, cost meter, fork to another engine with handoff prefill; 16 Vitest + 4 Playwright, 115 Rust tests green.
 - **M4 diff viewer (2026-12-11):** `GET /v1/sessions/{id}/diff`, `DiffView` with inline comment routing, diff parser tests; 13 Vitest + 3 Playwright tests, 115 Rust tests green.
