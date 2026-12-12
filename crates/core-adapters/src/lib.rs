@@ -35,7 +35,7 @@ pub enum AdapterError {
     UnknownEngine(String),
     #[error("adapter '{0}' is registered ({1:?}) but runtime execution ships in Milestone 2/3")]
     NotYetImplemented(String, anvil_protocol::TransportKind),
-    #[error("mock script error: {0}")]
+    #[error("{0}")]
     Execution(String),
 }
 
@@ -70,7 +70,19 @@ pub(crate) fn spawn_external(
         .args(bin.args.iter().cloned())
         .backend(backend)
         .spawn()
-        .map_err(|e| AdapterError::Execution(e.to_string()))
+        .map_err(|e| match e {
+            anvil_sandbox::SandboxError::Spawn(io) if io.kind() == std::io::ErrorKind::NotFound => {
+                AdapterError::Execution(format!(
+                    "cannot start '{}': it was not found on PATH or in its usual install folders.{}",
+                    bin.command,
+                    bin.install_hint
+                        .as_deref()
+                        .map(|h| format!(" Install it first: {h}"))
+                        .unwrap_or_default()
+                ))
+            }
+            other => AdapterError::Execution(other.to_string()),
+        })
 }
 
 pub type AdapterResult<T> = Result<T, AdapterError>;
@@ -356,5 +368,31 @@ mod tests {
             .await
             .unwrap_err();
         assert!(err.to_string().contains("unsafe path"));
+    }
+}
+
+#[cfg(test)]
+mod spawn_tests {
+    use super::*;
+
+    #[test]
+    fn a_missing_engine_binary_is_explained_not_reported_as_a_raw_errno() {
+        let bin = anvil_protocol::BinaryConfig {
+            command: "anvil-definitely-missing-cli".into(),
+            args: vec![],
+            windows_prefer_wsl: false,
+            install_hint: Some("https://example.com/install".into()),
+        };
+        let dir = tempfile::tempdir().unwrap();
+        let err = match spawn_external(&bin, anvil_sandbox::SandboxPolicy::new(dir.path())) {
+            Err(e) => e.to_string(),
+            Ok(_) => panic!("spawn of a missing binary must fail"),
+        };
+        assert!(
+            err.contains("cannot start 'anvil-definitely-missing-cli'"),
+            "{err}"
+        );
+        assert!(err.contains("https://example.com/install"), "{err}");
+        assert!(!err.contains("os error"), "{err}");
     }
 }

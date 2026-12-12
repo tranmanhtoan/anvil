@@ -28,6 +28,28 @@ struct DaemonInfo {
     token: String,
 }
 
+/// The PATH of the user's login shell. An app opened from the Dock or Spotlight does not get
+/// it, which hides tools installed by npm, nvm, Homebrew or the vendors' installers. Returns
+/// `None` when the shell does not answer in time (slow rc files) or is not usable.
+fn login_shell_path() -> Option<String> {
+    const MARK: &str = "__ANVIL_PATH__";
+    let shell = std::env::var("SHELL").unwrap_or_else(|_| "/bin/zsh".into());
+    let (tx, rx) = std::sync::mpsc::channel();
+    std::thread::spawn(move || {
+        let out = Command::new(shell)
+            .args(["-ilc", &format!("printf '{MARK}%s{MARK}' \"$PATH\"")])
+            .stdin(Stdio::null())
+            .stderr(Stdio::null())
+            .output();
+        let _ = tx.send(out);
+    });
+    let out = rx.recv_timeout(Duration::from_secs(5)).ok()?.ok()?;
+    let text = String::from_utf8_lossy(&out.stdout).into_owned();
+    // rc files may print banners: only what sits between the markers is the PATH.
+    let inner = text.split(MARK).nth(1)?.trim().to_string();
+    (!inner.is_empty()).then_some(inner)
+}
+
 fn data_dir() -> PathBuf {
     std::env::var_os("ANVIL_DATA_DIR")
         .map(PathBuf::from)
@@ -70,6 +92,14 @@ fn ensure_daemon(state: &Daemon) -> Result<(), String> {
     if slot.is_none() {
         let mut cmd = Command::new(anvild_path());
         cmd.args(["--bind", BIND, "--data-dir"]).arg(data_dir());
+        let current = login_shell_path()
+            .map(std::ffi::OsString::from)
+            .or_else(|| std::env::var_os("PATH"));
+        let home = std::env::var_os("HOME").map(PathBuf::from);
+        cmd.env(
+            "PATH",
+            anvil_protocol::augmented_path(current.as_deref(), home.as_deref()),
+        );
         // `pnpm tauri dev` loads the UI from the Vite dev server, so the page's origin is
         // http://localhost:5173, not tauri://localhost. Only debug builds allow it.
         if cfg!(debug_assertions) {

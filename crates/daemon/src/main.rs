@@ -29,8 +29,20 @@ struct Args {
     cors_origins: Vec<String>,
 }
 
-#[tokio::main]
-async fn main() -> anyhow::Result<()> {
+fn main() -> anyhow::Result<()> {
+    // Apps started from the Dock or Spotlight get a bare PATH; add the usual tool folders so
+    // `kiro-cli`, `codex`, `claude`, `python3`... are found. Done before any thread exists.
+    let home = std::env::var_os("HOME").map(PathBuf::from);
+    let path = anvil_protocol::augmented_path(std::env::var_os("PATH").as_deref(), home.as_deref());
+    // SAFETY: nothing else is running yet: no runtime, no other threads.
+    unsafe { std::env::set_var("PATH", path) };
+    tokio::runtime::Builder::new_multi_thread()
+        .enable_all()
+        .build()?
+        .block_on(run())
+}
+
+async fn run() -> anyhow::Result<()> {
     tracing_subscriber::fmt()
         .with_env_filter(
             EnvFilter::try_from_default_env().unwrap_or_else(|_| EnvFilter::new("info")),
