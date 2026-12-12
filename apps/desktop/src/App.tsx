@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react'
-import { type AdapterInfo, type AutonomyTier, api } from './api'
+import { type AdapterInfo, type AutonomyTier, type Project, api } from './api'
 import { Palette } from './Palette'
 import { pendingApprovals, useStore } from './store'
 import { Button, EngineBullet, Field, Icon, type IconName, Kbd, selectClass, statusLabel } from './ui'
@@ -14,9 +14,92 @@ const TIERS: { id: AutonomyTier; label: string }[] = [
   { id: 'high', label: 'High: commands too' },
 ]
 
+/** One project in the sidebar: select, rename and remove. Removing never touches the folder. */
+function ProjectRow({ project: p, current }: { project: Project; current: boolean }) {
+  const { setProject, setError } = useStore()
+  const [mode, setMode] = useState<'view' | 'rename' | 'remove'>('view')
+  const [name, setName] = useState(p.name)
+  const rename = async () => {
+    try {
+      const u = await api.renameProject(p.id, name)
+      useStore.setState((s) => ({ projects: s.projects.map((x) => (x.id === u.id ? u : x)) }))
+      setMode('view')
+    } catch (e) {
+      setError((e as Error).message)
+    }
+  }
+  const remove = async () => {
+    try {
+      await api.deleteProject(p.id)
+      useStore.setState((s) => {
+        const projects = s.projects.filter((x) => x.id !== p.id)
+        const sessions = Object.fromEntries(Object.entries(s.sessions).filter(([, v]) => v.project_id !== p.id))
+        const gone = s.selectedSessionId !== null && !(s.selectedSessionId in sessions)
+        return {
+          projects,
+          sessions,
+          projectId: s.projectId === p.id ? (projects[0]?.id ?? null) : s.projectId,
+          selectedSessionId: gone ? null : s.selectedSessionId,
+        }
+      })
+    } catch (e) {
+      setError((e as Error).message)
+      setMode('view')
+    }
+  }
+  if (mode === 'rename') {
+    return (
+      <li>
+        <form className="flex gap-1" onSubmit={(e) => { e.preventDefault(); void rename() }}>
+          <input
+            autoFocus
+            aria-label="Project name"
+            value={name}
+            onChange={(e) => setName(e.target.value)}
+            onKeyDown={(e) => e.key === 'Escape' && setMode('view')}
+            className={`${selectClass} min-w-0 flex-1`}
+          />
+          <Button tone="primary" type="submit" disabled={!name.trim()}>Save</Button>
+        </form>
+      </li>
+    )
+  }
+  if (mode === 'remove') {
+    return (
+      <li className="space-y-1.5 rounded-md border border-line bg-canvas p-2">
+        <p className="text-xs text-ink-2">
+          Remove “{p.name}” from Anvil? Its sessions and sandbox copies are deleted. Your folder stays as it is.
+        </p>
+        <div className="flex gap-2">
+          <Button tone="danger" onClick={() => void remove()}>Remove</Button>
+          <Button tone="quiet" onClick={() => setMode('view')}>Keep</Button>
+        </div>
+      </li>
+    )
+  }
+  return (
+    <li className="group flex items-center rounded-md hover:bg-sunken">
+      <button
+        onClick={() => setProject(p.id)}
+        aria-current={current ? 'true' : undefined}
+        title={p.root_path}
+        className={`flex min-w-0 flex-1 items-center gap-2 px-2.5 py-1.5 text-left text-[13px] ${current ? 'font-semibold text-ink' : 'text-ink-2'}`}
+      >
+        <Icon name="folder" size={15} />
+        <span className="truncate">{p.name}</span>
+      </button>
+      <button aria-label={`Rename ${p.name}`} title="Rename" onClick={() => { setName(p.name); setMode('rename') }} className="p-1.5 text-ink-3 hover:text-ink">
+        <Icon name="edit" size={14} />
+      </button>
+      <button aria-label={`Remove ${p.name}`} title="Remove from Anvil" onClick={() => setMode('remove')} className="p-1.5 text-ink-3 hover:text-bad">
+        <Icon name="trash" size={14} />
+      </button>
+    </li>
+  )
+}
 /** Registers a git project by folder path. Shown prominently until the first one exists. */
 function AddProject() {
-  const { projects, projectId, setProject, setError } = useStore()
+  const { projects, projectId, setError } = useStore()
   const [open, setOpen] = useState(false)
   const [path, setPath] = useState('')
   const [busy, setBusy] = useState(false)
@@ -28,19 +111,7 @@ function AddProject() {
         <h2 className="px-1 text-xs font-semibold text-ink-3">Projects</h2>
         <ul className="space-y-0.5">
           {projects.map((p) => (
-            <li key={p.id}>
-              <button
-                onClick={() => setProject(p.id)}
-                aria-current={p.id === projectId ? 'true' : undefined}
-                title={p.root_path}
-                className={`flex w-full items-center gap-2 rounded-md px-2.5 py-1.5 text-left text-[13px] ${
-                  p.id === projectId ? 'bg-sunken font-semibold text-ink' : 'text-ink-2 hover:bg-sunken'
-                }`}
-              >
-                <Icon name="folder" size={15} />
-                <span className="truncate">{p.name}</span>
-              </button>
-            </li>
+            <ProjectRow key={p.id} project={p} current={p.id === projectId} />
           ))}
         </ul>
         <Button tone="quiet" icon="plus" onClick={() => setOpen(true)} className="w-full justify-start text-ink-2">

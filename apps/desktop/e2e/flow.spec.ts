@@ -24,7 +24,15 @@ test('adds a project from the sidebar and explains a wrong path', async ({ page 
   await page.getByRole('button', { name: 'Add project' }).click()
   await expect(page.getByPlaceholder('/Users/you/dev/my-app')).toBeHidden()
   await expect(page.getByRole('heading', { name: 'Projects' })).toBeVisible()
-  await expect(page.getByRole('button', { name: 'demo' })).toHaveAttribute('aria-current', 'true')
+  await expect(page.getByRole('button', { name: 'demo', exact: true })).toHaveAttribute('aria-current', 'true')
+  await page.getByRole('button', { name: 'Rename demo' }).click()
+  await page.getByLabel('Project name').fill('Demo app')
+  await page.getByRole('button', { name: 'Save' }).click()
+  await expect(page.getByRole('button', { name: 'Demo app', exact: true })).toBeVisible()
+  await page.getByRole('button', { name: 'Remove Demo app' }).click()
+  await expect(page.getByText('Your folder stays as it is.')).toBeVisible()
+  await page.getByRole('button', { name: 'Keep' }).click()
+  await expect(page.getByRole('button', { name: 'Demo app', exact: true })).toBeVisible()
 })
 
 test('runs a spec diamond wave by wave from the Specs view', async ({ page }) => {

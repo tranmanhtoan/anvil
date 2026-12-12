@@ -410,3 +410,44 @@ mod tests {
         );
     }
 }
+
+#[derive(Deserialize)]
+pub(crate) struct RenameProject {
+    name: String,
+}
+/// `PATCH /v1/projects/{id}`: changes the display name only; the folder is untouched.
+pub(crate) async fn rename_project(
+    State(state): State<AppState>,
+    AxumPath(id): AxumPath<String>,
+    Json(req): Json<RenameProject>,
+) -> Result<Json<Project>, ApiError> {
+    let name = req.name.trim();
+    if name.is_empty() {
+        return Err(ApiError::BadRequest(
+            "the project name cannot be empty".into(),
+        ));
+    }
+    Ok(Json(state.store.rename_project(&id, name)?))
+}
+/// `DELETE /v1/projects/{id}`: forgets the project in Anvil. Open sessions lose their sandbox
+/// copies; the user's folder is never touched.
+pub(crate) async fn delete_project(
+    State(state): State<AppState>,
+    AxumPath(id): AxumPath<String>,
+) -> Result<StatusCode, ApiError> {
+    let project = state.store.get_project(&id)?;
+    let sessions = state.store.list_sessions(Some(&id))?;
+    if sessions.iter().any(|s| s.status == SessionStatus::Running) {
+        return Err(ApiError::Conflict(
+            "a turn is still running in this project; wait for it to finish, then remove the project".into(),
+        ));
+    }
+    for s in sessions.iter().filter(|s| s.status != SessionStatus::Done) {
+        // Best effort: a sandbox that is already gone must not block removal.
+        let _ = state
+            .worktrees
+            .remove(Path::new(&project.root_path), Path::new(&s.worktree_path));
+    }
+    state.store.delete_project(&id)?;
+    Ok(StatusCode::NO_CONTENT)
+}

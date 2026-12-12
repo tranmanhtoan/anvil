@@ -171,6 +171,28 @@ impl Store {
         .ok_or_else(|| StoreError::NotFound(format!("project {id}")))
     }
 
+    pub fn rename_project(&self, id: &str, name: &str) -> StoreResult<Project> {
+        {
+            let conn = self.conn.lock().expect("store lock");
+            let n = conn.execute(
+                "UPDATE projects SET name = ?1 WHERE id = ?2",
+                params![name, id],
+            )?;
+            if n == 0 {
+                return Err(StoreError::NotFound(format!("project {id}")));
+            }
+        }
+        self.get_project(id)
+    }
+    /// Removes the project record; its sessions, events and approvals go with it (cascade).
+    pub fn delete_project(&self, id: &str) -> StoreResult<()> {
+        let conn = self.conn.lock().expect("store lock");
+        let n = conn.execute("DELETE FROM projects WHERE id = ?1", params![id])?;
+        if n == 0 {
+            return Err(StoreError::NotFound(format!("project {id}")));
+        }
+        Ok(())
+    }
     pub fn list_projects(&self) -> StoreResult<Vec<Project>> {
         let conn = self.conn.lock().expect("store lock");
         let mut stmt = conn.prepare(

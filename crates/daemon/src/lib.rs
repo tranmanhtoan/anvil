@@ -210,6 +210,10 @@ pub fn build_router(state: AppState) -> Router {
         .route("/v1/approvals/{id}/resolve", post(resolve_approval))
         .route("/v1/projects", post(create_project).get(list_projects))
         .route("/v1/projects/open", post(ux::open_project))
+        .route(
+            "/v1/projects/{id}",
+            axum::routing::patch(ux::rename_project).delete(ux::delete_project),
+        )
         .route("/v1/sessions", post(create_session).get(list_sessions))
         .route("/v1/sessions/{id}/events", get(list_session_events))
         .route("/v1/sessions/{id}/turn", post(send_turn))
@@ -1650,5 +1654,73 @@ mod tests {
             .await
             .unwrap();
         assert_eq!(unknown.status(), StatusCode::NOT_FOUND);
+    }
+
+    #[tokio::test]
+    async fn projects_can_be_renamed_and_removed_without_touching_the_folder() {
+        let repo = tempfile::tempdir().unwrap();
+        let data = tempfile::tempdir().unwrap();
+        init_git_repo(repo.path());
+        let adapters_dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../adapters");
+        let state = AppState::new(data.path(), &adapters_dir).expect("app state");
+        let token = state.token.clone();
+        let app = build_router(state);
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let base = format!("http://{}", listener.local_addr().unwrap());
+        tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
+        let client = authed_client(&token);
+        let ask: anvil_protocol::AskResponse = client
+            .post(format!("{base}/v1/ask"))
+            .json(&anvil_protocol::AskRequest {
+                root_path: repo.path().to_string_lossy().to_string(),
+                prompt: "write:scratch.txt:x\n".into(),
+                engine_id: Some("mock".into()),
+                new_session: false,
+            })
+            .send()
+            .await
+            .unwrap()
+            .json()
+            .await
+            .unwrap();
+        let pid = ask.session.project_id.clone();
+        let url = format!("{base}/v1/projects/{pid}");
+        let blank = client
+            .patch(&url)
+            .json(&serde_json::json!({ "name": "  " }))
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(blank.status(), StatusCode::BAD_REQUEST);
+        let renamed: anvil_protocol::Project = client
+            .patch(&url)
+            .json(&serde_json::json!({ "name": "My app" }))
+            .send()
+            .await
+            .unwrap()
+            .json()
+            .await
+            .unwrap();
+        assert_eq!(renamed.name, "My app");
+        let wt = Path::new(&ask.session.worktree_path).to_path_buf();
+        assert_eq!(
+            client.delete(&url).send().await.unwrap().status(),
+            StatusCode::NO_CONTENT
+        );
+        assert!(!wt.exists(), "the sandbox copy is gone");
+        assert!(repo.path().join(".git").exists(), "the folder is untouched");
+        let left: Vec<anvil_protocol::Project> = client
+            .get(format!("{base}/v1/projects"))
+            .send()
+            .await
+            .unwrap()
+            .json()
+            .await
+            .unwrap();
+        assert!(left.is_empty());
+        assert_eq!(
+            client.delete(&url).send().await.unwrap().status(),
+            StatusCode::NOT_FOUND
+        );
     }
 }
