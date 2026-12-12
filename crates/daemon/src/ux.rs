@@ -52,7 +52,9 @@ async fn git_toplevel(dir: &Path) -> Result<PathBuf, ApiError> {
         .map_err(|e| ApiError::Internal(format!("git: {e}")))?;
     if !out.status.success() {
         return Err(ApiError::BadRequest(format!(
-            "{} is not inside a git repository",
+            "{} is not inside a git repository. Anvil works on git projects: pick a project \
+             folder that contains a .git directory (for example one project inside it), or run \
+             `git init` in the folder first",
             dir.display()
         )));
     }
@@ -113,11 +115,13 @@ pub(crate) async fn open_project(
     };
     if path.is_empty() {
         return Err(ApiError::BadRequest(
-            "enter the folder of a git project".into(),
+            "enter the full path of a project folder, for example /Users/you/dev/my-project".into(),
         ));
     }
     if !Path::new(&path).is_dir() {
-        return Err(ApiError::BadRequest(format!("{path} is not a folder")));
+        return Err(ApiError::BadRequest(format!(
+            "{path} is not an existing folder. Check the path for typos; `~/` is accepted for your home folder"
+        )));
     }
     Ok(Json(project_for_root(&state, &path).await?))
 }
@@ -233,11 +237,11 @@ pub(crate) async fn apply_session(
     let session = state.store.get_session(&id)?;
     match session.status {
         SessionStatus::Done => {
-            return Err(ApiError::Conflict("session was already applied".into()));
+            return Err(ApiError::Conflict("this session was already applied to your project; start a new session for further changes".into()));
         }
         SessionStatus::Running => {
             return Err(ApiError::Conflict(
-                "a turn is still running in this session".into(),
+                "a turn is still running in this session; wait for it to finish, then apply".into(),
             ));
         }
         _ => {}

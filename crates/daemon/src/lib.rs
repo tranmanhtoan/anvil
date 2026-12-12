@@ -144,9 +144,10 @@ impl From<StoreError> for ApiError {
 impl From<WorktreeError> for ApiError {
     fn from(err: WorktreeError) -> Self {
         match err {
-            WorktreeError::NotAGitRepo(p) => {
-                Self::BadRequest(format!("not a git repository: {}", p.display()))
-            }
+            WorktreeError::NotAGitRepo(p) => Self::BadRequest(format!(
+                "{} is not a git repository. Pick a folder that contains a .git directory, or run `git init` there first",
+                p.display()
+            )),
             e @ WorktreeError::DirtyRoot(_) => Self::Conflict(e.to_string()),
             other => Self::Internal(other.to_string()),
         }
@@ -363,7 +364,7 @@ async fn create_project(
     let root = PathBuf::from(&req.root_path);
     if !root.exists() {
         return Err(ApiError::BadRequest(format!(
-            "project root_path does not exist: {}",
+            "the project folder {} does not exist. Check the path for typos",
             req.root_path
         )));
     }
@@ -456,14 +457,14 @@ async fn send_turn(
     }
     state.broker.check_turn(&session.id).map_err(|retry| {
         ApiError::TooManyRequests(format!(
-            "turn rate limit hit; retry in {}s",
+            "too many turns in a short time for this session; wait {}s and send again",
             retry.as_secs() + 1
         ))
     })?;
     if let Some(limit) = session.budget_limit_usd {
         if session.spent_usd >= limit {
             return Err(ApiError::BudgetExceeded(format!(
-                "session budget circuit-breaker tripped (${:.4} >= ${:.4})",
+                "this session reached its spending limit (${:.4} spent, limit ${:.4}). Raise the budget or start a new session",
                 session.spent_usd, limit
             )));
         }

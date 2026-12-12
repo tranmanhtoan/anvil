@@ -45,7 +45,7 @@ pub(crate) async fn terminal(
     ws: WebSocketUpgrade,
 ) -> Result<Response, ApiError> {
     if !origin_allowed(&headers, &state.cors_origins) {
-        return Err(ApiError::Forbidden("origin not allowed".into()));
+        return Err(ApiError::Forbidden("this request comes from a web page origin Anvil does not trust; open the terminal from the Anvil app or http://127.0.0.1".into()));
     }
     let session = state.store.get_session(&id)?;
     if session.status == SessionStatus::Done {

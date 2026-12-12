@@ -168,7 +168,7 @@ impl RunGuard {
         let set = state.spec_runs.clone();
         if !set.lock().expect("spec_runs lock").insert(key.clone()) {
             return Err(ApiError::Conflict(
-                "a wave of this spec is already running".into(),
+                "a wave of this spec is already running; wait for it to finish before starting another".into(),
             ));
         }
         Ok(Self { set, key })
