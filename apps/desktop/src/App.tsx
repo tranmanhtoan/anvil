@@ -2,10 +2,17 @@ import { useEffect, useMemo, useState } from 'react'
 import { type AdapterInfo, type AutonomyTier, api } from './api'
 import { Palette } from './Palette'
 import { pendingApprovals, useStore } from './store'
-import { Badge, Button, sessionTone } from './ui'
+import { Button, EngineBullet, Field, Icon, type IconName, Kbd, selectClass, statusLabel } from './ui'
 import { Inbox } from './views/Inbox'
 import { Specs } from './views/Specs'
 import { Thread } from './views/Thread'
+
+const TIERS: { id: AutonomyTier; label: string }[] = [
+  { id: 'read_only', label: 'Read only' },
+  { id: 'low', label: 'Low: ask for every change' },
+  { id: 'medium', label: 'Medium: edits are allowed' },
+  { id: 'high', label: 'High: commands too' },
+]
 
 function NewSession() {
   const { projects, projectId, openSession, setError } = useStore()
@@ -18,7 +25,13 @@ function NewSession() {
     if (open && engines.length === 0) void api.adapters().then(setEngines).catch((e: Error) => setError(e.message))
   }, [open, engines.length, setError])
 
-  if (!open) return <Button onClick={() => setOpen(true)} className="w-full">New session</Button>
+  if (!open) {
+    return (
+      <Button icon="plus" onClick={() => setOpen(true)} className="w-full">
+        New session
+      </Button>
+    )
+  }
   const create = async () => {
     if (!projectId) return setError('Register a project first (run `anvil ask` in a git folder).')
     try {
@@ -30,21 +43,26 @@ function NewSession() {
       setError((e as Error).message)
     }
   }
-  const sel = 'w-full rounded border border-slate-700 bg-slate-900 px-1.5 py-1'
   return (
-    <div className="space-y-1.5 rounded border border-slate-700/60 p-2">
-      <select className={sel} value={projectId ?? ''} onChange={(e) => useStore.getState().setProject(e.target.value)}>
-        {projects.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
-      </select>
-      <select className={sel} value={engine} onChange={(e) => setEngine(e.target.value)}>
-        {engines.map((a) => <option key={a.id} value={a.id}>{a.id}</option>)}
-      </select>
-      <select className={sel} value={tier} onChange={(e) => setTier(e.target.value as AutonomyTier)}>
-        {(['read_only', 'low', 'medium', 'high'] as const).map((t) => <option key={t} value={t}>{t.replace('_', ' ')}</option>)}
-      </select>
-      <div className="flex gap-1.5">
+    <div className="rise space-y-2.5 rounded-lg border border-line bg-canvas p-3">
+      <Field label="Project">
+        <select className={selectClass} value={projectId ?? ''} onChange={(e) => useStore.getState().setProject(e.target.value)}>
+          {projects.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
+        </select>
+      </Field>
+      <Field label="Engine">
+        <select className={selectClass} value={engine} onChange={(e) => setEngine(e.target.value)}>
+          {engines.map((a) => <option key={a.id} value={a.id}>{a.id}</option>)}
+        </select>
+      </Field>
+      <Field label="Autonomy">
+        <select className={selectClass} value={tier} onChange={(e) => setTier(e.target.value as AutonomyTier)}>
+          {TIERS.map((t) => <option key={t.id} value={t.id}>{t.label}</option>)}
+        </select>
+      </Field>
+      <div className="flex gap-2 pt-0.5">
         <Button tone="primary" disabled={!projectId} onClick={() => void create()}>Create</Button>
-        <Button onClick={() => setOpen(false)}>Cancel</Button>
+        <Button tone="quiet" onClick={() => setOpen(false)}>Cancel</Button>
       </div>
     </div>
   )
@@ -82,56 +100,90 @@ export function App() {
       { id: 'specs', label: 'Go to Specs', run: () => setView('specs') },
       ...sessionList.map((s) => ({
         id: s.id,
-        label: `Session ${s.engine_id} ${s.id.slice(0, 8)} (${s.status.replace('_', ' ')})`,
+        label: `Session ${s.engine_id} ${s.id.slice(0, 8)} (${statusLabel(s.status)})`,
         run: () => openSession(s.id),
       })),
     ],
     [sessionList, setView, openSession],
   )
 
-  const nav = (v: typeof view, label: string, count?: number) => (
+  const nav = (v: typeof view, label: string, icon: IconName, count?: number) => (
     <button
       onClick={() => setView(v)}
-      className={`flex w-full items-center rounded px-2 py-1.5 text-left ${view === v ? 'bg-slate-700/60' : 'hover:bg-slate-800'}`}
+      aria-current={view === v ? 'page' : undefined}
+      className={`flex w-full items-center gap-2.5 rounded-md px-2.5 py-2 text-left text-[13.5px] font-medium transition-colors duration-150 ${
+        view === v ? 'bg-ink text-white' : 'text-ink-2 hover:bg-sunken hover:text-ink'
+      }`}
     >
+      <Icon name={icon} size={17} />
       {label}
-      {count ? <span className="ml-auto"><Badge tone="warn">{count}</Badge></span> : null}
+      {count ? (
+        <span className={`num ml-auto rounded-full px-1.5 text-xs font-semibold leading-5 ${view === v ? 'bg-white text-ink' : 'bg-warn-soft text-warn'}`}>
+          {count}
+        </span>
+      ) : null}
     </button>
   )
 
+  const live = connection === 'open'
   return (
     <div className="flex h-full">
-      <aside className="flex w-60 shrink-0 flex-col gap-3 border-r border-slate-700/60 bg-slate-900/50 p-3">
-        <div className="flex items-center gap-2 font-semibold">
-          Anvil
+      <aside className="flex w-64 shrink-0 flex-col gap-4 border-r border-line bg-surface px-3 pb-3 pt-4">
+        <div className="flex items-center gap-2 px-1">
+          <span className="grid h-7 w-7 place-items-center rounded-md bg-ink text-white">
+            <Icon name="anvil" size={17} />
+          </span>
+          <span className="text-[16px] font-bold tracking-tight">Anvil</span>
           <span
             title={`stream ${connection}`}
-            className={`ml-auto h-2 w-2 rounded-full ${connection === 'open' ? 'bg-emerald-400' : connection === 'connecting' ? 'bg-amber-400' : 'bg-red-400'}`}
-          />
+            className={`ml-auto inline-flex items-center gap-1.5 text-xs ${live ? 'text-ok' : connection === 'connecting' ? 'text-warn' : 'text-bad'}`}
+          >
+            <span className={`h-2 w-2 rounded-full ${live ? 'bg-ok' : connection === 'connecting' ? 'bg-warn' : 'bg-bad'}`} />
+            {live ? 'Live' : connection === 'connecting' ? 'Connecting' : 'Offline'}
+          </span>
         </div>
-        <nav className="space-y-0.5">
-          {nav('inbox', 'Inbox', pending)}
-          {nav('specs', 'Specs')}
+
+        <nav className="space-y-0.5" aria-label="Main">
+          {nav('inbox', 'Inbox', 'inbox', pending)}
+          {nav('specs', 'Specs', 'route')}
         </nav>
+
         <NewSession />
-        <div className="min-h-0 flex-1 overflow-auto">
-          <div className="mb-1 text-[11px] uppercase tracking-wide text-slate-500">Sessions</div>
-          <ul className="space-y-0.5">
-            {sessionList.map((s) => (
-              <li key={s.id}>
-                <button
-                  onClick={() => openSession(s.id)}
-                  className={`flex w-full items-center gap-1.5 rounded px-2 py-1 text-left ${view === 'thread' && selectedSessionId === s.id ? 'bg-slate-700/60' : 'hover:bg-slate-800'}`}
-                >
-                  <span className="truncate">{s.engine_id}</span>
-                  <span className="font-mono text-[11px] text-slate-500">{s.id.slice(0, 6)}</span>
-                  <span className="ml-auto"><Badge tone={sessionTone(s.status)}>{s.status.replace('_', ' ')}</Badge></span>
-                </button>
-              </li>
-            ))}
+
+        <div className="flex min-h-0 flex-1 flex-col">
+          <h2 className="mb-1 px-1 text-xs font-semibold text-ink-3">Sessions</h2>
+          <ul className="-mx-1 space-y-0.5 overflow-auto px-1">
+            {sessionList.length === 0 && <li className="px-1.5 py-2 text-[13px] text-ink-3">No sessions yet.</li>}
+            {sessionList.map((s) => {
+              const active = view === 'thread' && selectedSessionId === s.id
+              return (
+                <li key={s.id}>
+                  <button
+                    onClick={() => openSession(s.id)}
+                    aria-current={active ? 'true' : undefined}
+                    className={`flex w-full items-center gap-2.5 rounded-md px-1.5 py-1.5 text-left transition-colors duration-150 ${active ? 'bg-sunken' : 'hover:bg-canvas'}`}
+                  >
+                    <EngineBullet engine={s.engine_id} />
+                    <span className="min-w-0 flex-1">
+                      <span className="block truncate text-[13.5px] font-medium leading-tight">{s.engine_id}</span>
+                      <span className="num block truncate text-xs leading-tight text-ink-3">
+                        {statusLabel(s.status)} · {s.id.slice(0, 6)}
+                      </span>
+                    </span>
+                    {(s.status === 'needs_attention' || s.status === 'failed') && (
+                      <Icon name="alert" size={15} className={s.status === 'failed' ? 'text-bad' : 'text-warn'} />
+                    )}
+                    {s.status === 'running' && <span className="station-running h-2 w-2 rounded-full bg-accent" aria-label="running" />}
+                  </button>
+                </li>
+              )
+            })}
           </ul>
         </div>
-        <div className="text-[11px] text-slate-500"><kbd>Ctrl/⌘ K</kbd> to jump anywhere</div>
+
+        <p className="flex items-center gap-1.5 px-1 text-xs text-ink-3">
+          <Kbd>Ctrl/⌘ K</Kbd> jump anywhere
+        </p>
       </aside>
 
       <main className="relative min-w-0 flex-1 overflow-auto">
@@ -139,9 +191,15 @@ export function App() {
         {view === 'specs' && <Specs />}
         {view === 'thread' && <Thread />}
         {error && (
-          <div role="alert" className="fixed bottom-4 right-4 max-w-md rounded border border-red-500/50 bg-red-950 px-3 py-2 text-red-200">
-            {error}
-            <button className="ml-3 text-red-400 hover:underline" onClick={() => setError(null)}>dismiss</button>
+          <div
+            role="alert"
+            className="rise fixed bottom-5 right-5 flex max-w-md items-start gap-2.5 rounded-lg border border-bad/30 bg-surface px-3.5 py-3 text-[13px] shadow-pop"
+          >
+            <Icon name="alert" size={17} className="mt-px text-bad" />
+            <span className="text-ink">{error}</span>
+            <button className="ml-2 font-medium text-ink-2 underline underline-offset-2 hover:text-ink" onClick={() => setError(null)}>
+              Dismiss
+            </button>
           </div>
         )}
       </main>

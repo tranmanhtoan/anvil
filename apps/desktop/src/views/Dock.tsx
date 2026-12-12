@@ -2,18 +2,24 @@ import { useEffect, useMemo, useState } from 'react'
 import { type AdapterInfo, type Session, type SessionEvent, api } from '../api'
 import { checkpoints, compactCount, handoffPrompt, lastPrompt, usageSummary } from '../dock'
 import { useStore } from '../store'
-import { Button, shortSha } from '../ui'
+import { Button, Field, selectClass, shortSha } from '../ui'
 
 function CostMeter({ session, events, turns }: { session: Session; events: SessionEvent[]; turns: number }) {
   const usage = usageSummary(events)
   const limit = session.budget_limit_usd
   const pct = limit ? Math.min(100, (session.spent_usd / limit) * 100) : 0
   return (
-    <div className="flex items-center gap-2 text-[11px] text-slate-400" title="Metered spend of this session. Local and subscription engines report $0.">
-      <span>${session.spent_usd.toFixed(4)}{limit ? ` of $${limit.toFixed(2)}` : ' · no limit'}</span>
+    <div
+      className="num flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-ink-3"
+      title="Metered spend of this session. Local and subscription engines report $0."
+    >
+      <span>
+        ${session.spent_usd.toFixed(4)}
+        {limit ? ` of $${limit.toFixed(2)}` : ' · no limit'}
+      </span>
       {limit ? (
-        <span className="h-1.5 w-24 overflow-hidden rounded bg-slate-700">
-          <span className={`block h-full ${pct > 80 ? 'bg-red-400' : 'bg-sky-400'}`} style={{ width: `${pct}%` }} />
+        <span className="h-1.5 w-24 overflow-hidden rounded-full bg-sunken" aria-hidden>
+          <span className={`block h-full rounded-full ${pct > 80 ? 'bg-bad' : 'bg-ink'}`} style={{ width: `${pct}%` }} />
         </span>
       ) : null}
       <span>{turns} turn(s)</span>
@@ -70,9 +76,9 @@ export function Dock({ session, events, onRewind }: { session: Session; events: 
   }
 
   return (
-    <div className="space-y-2 border-t border-slate-700/60 px-4 py-2 text-xs">
-      <div className="flex items-center gap-3">
-        <span className="text-slate-500">time machine</span>
+    <div className="space-y-2.5 border-t border-line bg-surface px-5 py-3 text-[13px]">
+      <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
+        <span className="font-semibold text-ink-2">Time machine</span>
         {points.length > 1 ? (
           <input
             type="range"
@@ -84,38 +90,48 @@ export function Dock({ session, events, onRewind }: { session: Session; events: 
             className="w-56"
           />
         ) : (
-          <span className="text-slate-500">no checkpoints yet</span>
+          <span className="text-ink-3">no checkpoints yet</span>
         )}
         {current && (
-          <span data-testid="checkpoint-label" className="text-slate-300">
-            {current.label} <span className="font-mono text-slate-500">{shortSha(current.sha)}</span>
-            {current.files.length > 0 && <span className="text-slate-500"> · {current.files.join(', ')}</span>}
+          <span data-testid="checkpoint-label" className="min-w-0 truncate text-ink-2">
+            {current.label} <span className="mono text-ink-3">{shortSha(current.sha)}</span>
+            {current.files.length > 0 && <span className="text-ink-3"> · {current.files.join(', ')}</span>}
           </span>
         )}
         <span className="ml-auto flex items-center gap-2">
-          <Button disabled={closed || !current || index >= points.length - 1} onClick={() => current && onRewind(current.sha)} title="Restore the sandbox to the selected checkpoint">
+          <Button
+            icon="rewind"
+            disabled={closed || !current || index >= points.length - 1}
+            onClick={() => current && onRewind(current.sha)}
+            title="Restore the sandbox to the selected checkpoint"
+          >
             Rewind here
           </Button>
-          <Button disabled={closed || !current} onClick={startFork} title="Continue from the selected checkpoint with another engine">
+          <Button icon="fork" disabled={closed || !current} onClick={startFork} title="Continue from the selected checkpoint with another engine">
             Fork…
           </Button>
         </span>
       </div>
 
       {forking && (
-        <form className="flex flex-wrap items-end gap-2 rounded border border-slate-700/60 bg-slate-900 p-2" onSubmit={(e) => { e.preventDefault(); void fork() }}>
-          <label className="flex flex-col gap-0.5">
-            engine
-            <select value={engine} onChange={(e) => setEngine(e.target.value)} className="rounded border border-slate-700 bg-slate-950 px-1.5 py-1">
-              {engines.map((a) => <option key={a.id} value={a.id}>{a.id}</option>)}
-            </select>
-          </label>
-          <label className="flex min-w-64 flex-1 flex-col gap-0.5">
-            goal for the new agent
-            <input value={goal} onChange={(e) => setGoal(e.target.value)} className="rounded border border-slate-700 bg-slate-950 px-1.5 py-1" />
-          </label>
+        <form
+          className="rise flex flex-wrap items-end gap-3 rounded-lg border border-line bg-canvas p-3"
+          onSubmit={(e) => { e.preventDefault(); void fork() }}
+        >
+          <div className="w-40">
+            <Field label="Engine">
+              <select value={engine} onChange={(e) => setEngine(e.target.value)} className={selectClass}>
+                {engines.map((a) => <option key={a.id} value={a.id}>{a.id}</option>)}
+              </select>
+            </Field>
+          </div>
+          <div className="min-w-64 flex-1">
+            <Field label="goal for the new agent">
+              <input value={goal} onChange={(e) => setGoal(e.target.value)} className={selectClass} />
+            </Field>
+          </div>
           <Button tone="primary" type="submit">Create fork</Button>
-          <Button type="button" onClick={() => setForking(false)}>Cancel</Button>
+          <Button tone="quiet" type="button" onClick={() => setForking(false)}>Cancel</Button>
         </form>
       )}
 

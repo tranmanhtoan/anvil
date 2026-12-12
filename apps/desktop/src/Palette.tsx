@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
+import { Icon } from './ui'
 
 export interface Command { id: string; label: string; run: () => void }
 
@@ -20,29 +21,37 @@ export function Palette({ commands, onClose }: { commands: Command[]; onClose: (
   }
 
   return (
-    <div className="fixed inset-0 z-50 flex items-start justify-center bg-black/50 pt-24" onMouseDown={onClose}>
-      <div role="dialog" aria-label="Command palette" className="w-[32rem] rounded-lg border border-slate-700 bg-slate-900 shadow-xl" onMouseDown={(e) => e.stopPropagation()}>
-        <input
-          ref={input}
-          value={q}
-          onChange={(e) => { setQ(e.target.value); setI(0) }}
-          onKeyDown={onKey}
-          placeholder="Go to…"
-          className="w-full rounded-t-lg border-b border-slate-700 bg-transparent px-3 py-2 outline-none"
-        />
-        <ul className="max-h-72 overflow-auto py-1">
+    <div className="fixed inset-0 z-50 flex items-start justify-center bg-ink/30 pt-24" onMouseDown={onClose}>
+      <div
+        role="dialog"
+        aria-label="Command palette"
+        className="rise w-[34rem] overflow-hidden rounded-xl border border-line bg-surface shadow-pop"
+        onMouseDown={(e) => e.stopPropagation()}
+      >
+        <div className="flex items-center gap-2.5 border-b border-line px-3.5">
+          <Icon name="search" size={17} className="text-ink-3" />
+          <input
+            ref={input}
+            value={q}
+            onChange={(e) => { setQ(e.target.value); setI(0) }}
+            onKeyDown={onKey}
+            placeholder="Go to…"
+            className="w-full bg-transparent py-3.5 text-[15px] outline-none placeholder:text-ink-3"
+          />
+        </div>
+        <ul className="max-h-72 overflow-auto p-1.5">
           {shown.map((c, n) => (
             <li key={c.id}>
               <button
                 onMouseEnter={() => setI(n)}
                 onClick={() => { c.run(); onClose() }}
-                className={`w-full px-3 py-1.5 text-left ${n === i ? 'bg-sky-600/30' : ''}`}
+                className={`w-full rounded-md px-3 py-2 text-left text-[13.5px] ${n === i ? 'bg-ink text-white' : 'text-ink'}`}
               >
                 {c.label}
               </button>
             </li>
           ))}
-          {shown.length === 0 && <li className="px-3 py-2 text-slate-500">No match</li>}
+          {shown.length === 0 && <li className="px-3 py-3 text-[13.5px] text-ink-3">Nothing matches “{q}”.</li>}
         </ul>
       </div>
     </div>
