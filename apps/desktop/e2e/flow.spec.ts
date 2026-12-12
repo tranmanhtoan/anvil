@@ -38,7 +38,7 @@ test('adds a project from the sidebar and explains a wrong path', async ({ page 
 test('runs a spec diamond wave by wave from the Specs view', async ({ page }) => {
   await page.goto('/')
   await expect(page.getByTitle('stream open')).toBeVisible()
-  await page.getByRole('button', { name: 'Specs' }).click()
+  await page.getByRole('button', { name: 'Specs', exact: true }).click()
 
   await expect(page.getByText('Wave 1')).toBeVisible()
   await expect(page.getByText('Wave 2')).toBeVisible()

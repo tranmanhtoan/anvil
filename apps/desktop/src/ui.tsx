@@ -24,6 +24,10 @@ const PATHS = {
   play: 'M6.5 4.8v10.4L15.5 10 6.5 4.8Z',
   alert: 'M10 3.5 17 16H3L10 3.5ZM10 8.5v3.2M10 13.6v.2',
   anvil: 'M3 5.5h12.2c0 2.2-1.6 3.6-3.4 3.9v2.1H14V14H6v-2.5h2.2V9.4C5.6 9.1 3.5 7.6 3 5.5Z',
+  sun: 'M10 6.5a3.5 3.5 0 1 0 0 7 3.5 3.5 0 0 0 0-7ZM10 2.5v1.6M10 15.9v1.6M2.5 10h1.6M15.9 10h1.6M4.7 4.7l1.1 1.1M14.2 14.2l1.1 1.1M15.3 4.7l-1.1 1.1M5.8 14.2l-1.1 1.1',
+  moon: 'M15.5 11.8A5.8 5.8 0 0 1 8.2 4.5a5.8 5.8 0 1 0 7.3 7.3Z',
+  sidebar: 'M3.5 4.5h13A1.5 1.5 0 0 1 18 6v8a1.5 1.5 0 0 1-1.5 1.5h-13A1.5 1.5 0 0 1 2 14V6a1.5 1.5 0 0 1 1.5-1.5ZM7.2 4.5v11',
+  refresh: 'M15.5 10a5.5 5.5 0 1 1-1.6-3.9M15.5 4.5v3.2h-3.2',
 } as const
 
 export type IconName = keyof typeof PATHS
@@ -123,30 +127,36 @@ export function categoryLabel(category: string): { verb: string; badge: string; 
 
 export function Button({
   tone = 'default',
+  size = 'md',
   icon,
   children,
   className = '',
   ...props
-}: ButtonHTMLAttributes<HTMLButtonElement> & { tone?: 'default' | 'primary' | 'danger' | 'quiet'; icon?: IconName }) {
+}: ButtonHTMLAttributes<HTMLButtonElement> & {
+  tone?: 'default' | 'primary' | 'danger' | 'quiet'
+  size?: 'sm' | 'md'
+  icon?: IconName
+}) {
   const colors = {
-    default: 'bg-surface text-ink border-line-strong hover:bg-sunken',
-    primary: 'bg-ink text-white border-ink hover:bg-[#2a3038]',
+    default: 'bg-surface text-ink border-line-strong hover:bg-sunken shadow-[0_1px_1px_rgb(16_20_26/0.03)]',
+    primary: 'bg-ink text-surface border-ink hover:opacity-90',
     danger: 'bg-surface text-bad border-line-strong hover:bg-bad-soft hover:border-bad',
-    quiet: 'bg-transparent text-ink-2 border-transparent hover:bg-sunken',
+    quiet: 'bg-transparent text-ink-2 border-transparent hover:bg-sunken hover:text-ink',
   }[tone]
+  const sizing = size === 'sm' ? 'px-2.5 py-1 text-xs rounded-md' : 'px-3 py-1.5 text-[13px] rounded-lg'
   return (
     <button
       {...props}
-      className={`inline-flex items-center justify-center gap-1.5 rounded-md border px-3 py-1.5 text-[13px] font-medium transition-colors duration-150 disabled:cursor-not-allowed disabled:opacity-45 ${colors} ${className}`}
+      className={`inline-flex items-center justify-center gap-1.5 border font-medium transition-all duration-150 active:scale-[0.98] disabled:cursor-not-allowed disabled:opacity-45 disabled:active:scale-100 ${sizing} ${colors} ${className}`}
     >
-      {icon && <Icon name={icon} size={15} />}
+      {icon && <Icon name={icon} size={size === 'sm' ? 14 : 15} />}
       {children}
     </button>
   )
 }
 
 export const Kbd = ({ children }: { children: ReactNode }) => (
-  <kbd className="rounded border border-line-strong bg-surface px-1.5 py-px text-[11px] leading-4 text-ink-2 shadow-[0_1px_0_var(--color-line-strong)]">
+  <kbd className="rounded border border-line bg-canvas px-1.5 py-px text-[11px] font-medium leading-4 text-ink-3">
     {children}
   </kbd>
 )
@@ -166,9 +176,12 @@ export const Field = ({ label, children }: { label: string; children: ReactNode 
 )
 
 export const selectClass =
-  'w-full rounded-md border border-line-strong bg-surface px-2 py-1.5 text-[13px] text-ink hover:border-ink-3'
+  'w-full rounded-lg border border-line-strong bg-surface px-2.5 py-1.5 text-[13px] text-ink transition-colors hover:border-ink-3'
 
 export const shortSha = (sha: string | null) => (sha ? sha.slice(0, 7) : '')
+
+/** UUIDv7 starts with a shared timestamp prefix, so the trailing characters distinguish siblings. */
+export const shortId = (id: string) => id.slice(-6)
 
 export function ago(iso: string): string {
   const s = Math.max(0, Math.round((Date.now() - new Date(iso).getTime()) / 1000))

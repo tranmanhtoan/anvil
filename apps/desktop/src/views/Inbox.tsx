@@ -1,11 +1,23 @@
 import { useEffect, useMemo, useState } from 'react'
 import { attentionSessions, pendingApprovals, useStore } from '../store'
-import { Badge, Button, EngineBullet, Empty, Kbd, ago, categoryLabel, sessionTone, statusLabel } from '../ui'
+import { Badge, Button, EngineBullet, Icon, Kbd, ago, categoryLabel, sessionTone, shortId, statusLabel } from '../ui'
 
-export function Inbox() {
+interface InboxProps {
+  onStartSession?: () => void
+  onOpenPalette?: () => void
+}
+
+export function Inbox({ onStartSession, onOpenPalette }: InboxProps) {
   const data = useStore()
   const approvals = useMemo(() => pendingApprovals(data), [data])
   const attention = useMemo(() => attentionSessions(data), [data])
+  const recentSessions = useMemo(
+    () =>
+      Object.values(data.sessions)
+        .sort((a, b) => b.created_at.localeCompare(a.created_at))
+        .slice(0, 5),
+    [data.sessions],
+  )
   const [index, setIndex] = useState(0)
   const selected = approvals[Math.min(index, approvals.length - 1)]
 
@@ -26,8 +38,8 @@ export function Inbox() {
       <header className="mb-6 flex items-end justify-between gap-4">
         <div>
           <h1 className="text-[22px] font-bold leading-tight tracking-tight">Inbox</h1>
-          <p className="text-[13.5px] text-ink-3">
-            {approvals.length === 0 ? 'Agents ask here before they change anything.' : `${approvals.length} waiting for your decision`}
+          <p className="mt-0.5 text-[13.5px] text-ink-3">
+            {approvals.length === 0 ? 'All clear — approvals and agent requests appear here.' : `${approvals.length} waiting for your decision`}
           </p>
         </div>
         {approvals.length > 0 && (
@@ -41,8 +53,29 @@ export function Inbox() {
 
       <section aria-label="Waiting for you">
         {approvals.length === 0 && (
-          <div className="rounded-xl border border-dashed border-line-strong bg-surface">
-            <Empty icon="inbox">Nothing is waiting. Agents ask here before risky actions.</Empty>
+          <div className="rise rounded-2xl border border-line bg-surface px-6 py-10 text-center shadow-card">
+            <div className="mx-auto mb-3 grid h-10 w-10 place-items-center rounded-xl bg-sunken text-ink-2">
+              <Icon name="inbox" size={20} />
+            </div>
+            <p className="text-[15px] font-semibold text-ink">Nothing is waiting</p>
+            <p className="mx-auto mt-1 max-w-sm text-[13px] text-ink-3">
+              When an agent needs permission before editing files or running commands, it will pause here for you.
+            </p>
+            <div className="mt-5 flex flex-wrap items-center justify-center gap-2">
+              {onStartSession && (
+                <Button tone="primary" size="sm" icon="plus" onClick={onStartSession}>
+                  Start a session
+                </Button>
+              )}
+              <Button tone="default" size="sm" icon="route" onClick={() => data.setView('specs')}>
+                Open Specs
+              </Button>
+              {onOpenPalette && (
+                <Button tone="quiet" size="sm" icon="search" onClick={onOpenPalette}>
+                  Jump anywhere
+                </Button>
+              )}
+            </div>
           </div>
         )}
         <ul className="space-y-3">
@@ -54,7 +87,7 @@ export function Inbox() {
               <li
                 key={a.id}
                 onClick={() => setIndex(i)}
-                className={`rise rounded-xl border bg-surface p-4 shadow-card transition-shadow duration-150 ${on ? 'border-ink ring-2 ring-ink/10' : 'border-line'}`}
+                className={`rise rounded-xl border bg-surface p-4 shadow-card transition-all duration-150 ${on ? 'border-ink ring-2 ring-ink/10' : 'border-line'}`}
               >
                 <div className="flex items-center gap-2.5">
                   <EngineBullet engine={engine} size={26} />
@@ -67,9 +100,12 @@ export function Inbox() {
                       <span aria-hidden>·</span>
                       <button
                         className="num rounded underline-offset-2 hover:text-ink hover:underline"
-                        onClick={(e) => { e.stopPropagation(); data.openSession(a.session_id) }}
+                        onClick={(e) => {
+                          e.stopPropagation()
+                          data.openSession(a.session_id)
+                        }}
                       >
-                        session {a.session_id.slice(0, 8)}
+                        session {shortId(a.session_id)}
                       </button>
                     </p>
                   </div>
@@ -90,8 +126,8 @@ export function Inbox() {
       </section>
 
       {attention.length > 0 && (
-        <section className="mt-10" aria-label="Sessions needing a look">
-          <h2 className="mb-2 flex items-center gap-2 text-[15px] font-semibold">
+        <section className="mt-8" aria-label="Sessions needing a look">
+          <h2 className="mb-2 flex items-center gap-2 text-[14px] font-semibold text-ink">
             Sessions needing a look <Badge tone="bad">{attention.length}</Badge>
           </h2>
           <ul className="divide-y divide-line overflow-hidden rounded-xl border border-line bg-surface shadow-card">
@@ -99,13 +135,39 @@ export function Inbox() {
               <li key={s.id}>
                 <button
                   onClick={() => data.openSession(s.id)}
-                  className="flex w-full items-center gap-3 px-4 py-3 text-left transition-colors duration-150 hover:bg-canvas"
+                  className="flex w-full items-center gap-3 px-4 py-2.5 text-left transition-colors duration-150 hover:bg-canvas"
                 >
                   <EngineBullet engine={s.engine_id} />
-                  <span className="font-medium">{s.engine_id}</span>
-                  <span className="num text-xs text-ink-3">{s.id.slice(0, 8)}</span>
+                  <span className="font-medium text-ink">{s.engine_id}</span>
+                  <span className="mono text-xs text-ink-3">{shortId(s.id)}</span>
                   <Badge tone={sessionTone(s.status)}>{statusLabel(s.status)}</Badge>
                   <span className="num ml-auto text-xs text-ink-3">{ago(s.created_at)}</span>
+                </button>
+              </li>
+            ))}
+          </ul>
+        </section>
+      )}
+
+      {approvals.length === 0 && recentSessions.length > 0 && (
+        <section className="mt-8" aria-label="Recent sessions">
+          <div className="mb-2 flex items-center justify-between">
+            <h2 className="text-[11.5px] font-semibold uppercase tracking-wider text-ink-3">Recent sessions</h2>
+            <span className="text-xs text-ink-3">{Object.keys(data.sessions).length} total</span>
+          </div>
+          <ul className="divide-y divide-line overflow-hidden rounded-xl border border-line bg-surface shadow-card">
+            {recentSessions.map((s) => (
+              <li key={s.id}>
+                <button
+                  onClick={() => data.openSession(s.id)}
+                  className="group flex w-full items-center gap-3 px-4 py-2.5 text-left transition-colors duration-150 hover:bg-canvas"
+                >
+                  <EngineBullet engine={s.engine_id} size={22} />
+                  <span className="text-[13.5px] font-medium text-ink">{s.engine_id}</span>
+                  <span className="mono text-xs text-ink-3">{shortId(s.id)}</span>
+                  <Badge tone={sessionTone(s.status)}>{statusLabel(s.status)}</Badge>
+                  <span className="num ml-auto text-xs text-ink-3">{ago(s.created_at)}</span>
+                  <Icon name="chevron" size={14} className="text-line-strong transition-transform duration-150 group-hover:translate-x-0.5 group-hover:text-ink-2" />
                 </button>
               </li>
             ))}

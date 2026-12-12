@@ -21,7 +21,7 @@ export function Palette({ commands, onClose }: { commands: Command[]; onClose: (
   }
 
   return (
-    <div className="fixed inset-0 z-50 flex items-start justify-center bg-ink/30 pt-24" onMouseDown={onClose}>
+    <div className="fixed inset-0 z-50 flex items-start justify-center bg-black/40 pt-24 backdrop-blur-[2px]" onMouseDown={onClose}>
       <div
         role="dialog"
         aria-label="Command palette"
@@ -45,7 +45,7 @@ export function Palette({ commands, onClose }: { commands: Command[]; onClose: (
               <button
                 onMouseEnter={() => setI(n)}
                 onClick={() => { c.run(); onClose() }}
-                className={`w-full rounded-md px-3 py-2 text-left text-[13.5px] ${n === i ? 'bg-ink text-white' : 'text-ink'}`}
+                className={`w-full rounded-lg px-3 py-2 text-left text-[13.5px] transition-colors ${n === i ? 'bg-sunken font-medium text-ink' : 'text-ink-2'}`}
               >
                 {c.label}
               </button>

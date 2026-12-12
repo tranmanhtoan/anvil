@@ -1,48 +1,74 @@
 @import "tailwindcss";
 @import "@fontsource-variable/public-sans";
 
-/* Direction: wayfinding signage. White panels, black ink, one route colour per engine.
+/* Direction: modern, fast, lightweight workspace. Crisp surfaces, subtle borders, one route colour per engine.
    Fonts are bundled (no CDN): Anvil makes no network calls of its own. */
 @theme {
   --font-sans: "Public Sans Variable", ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
   --font-mono: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
 
-  --color-canvas: #f4f5f7;
+  --color-canvas: #f7f8fa;
   --color-surface: #ffffff;
-  --color-sunken: #eef0f3;
-  --color-line: #e2e5ea;
-  --color-line-strong: #c9cfd8;
-  --color-ink: #12151a;
-  --color-ink-2: #444d5a;
-  --color-ink-3: #636c7a;
+  --color-sunken: #eef0f4;
+  --color-line: #e6e8ee;
+  --color-line-strong: #cfd5df;
+  --color-ink: #111418;
+  --color-ink-2: #4a5360;
+  --color-ink-3: #6c7584;
   --color-accent: #2457ff;
-  --color-accent-soft: #e8eefe;
+  --color-accent-soft: #eaf0ff;
 
-  --color-ok: #0f7a56;
-  --color-ok-soft: #e4f4ec;
-  --color-warn: #8f5300;
-  --color-warn-soft: #fcf0d9;
-  --color-bad: #b7222a;
-  --color-bad-soft: #fbe9ea;
+  --color-ok: #0e7c58;
+  --color-ok-soft: #e3f5ed;
+  --color-warn: #945600;
+  --color-warn-soft: #fdf1da;
+  --color-bad: #c0262e;
+  --color-bad-soft: #fcebec;
 
   /* Route colours: identity of an engine, never a status. */
   --color-route-claude: #c4531f;
   --color-route-codex: #0b8062;
   --color-route-kiro: #6a43d8;
   --color-route-antigravity: #1a66d6;
-  --color-route-local: #12151a;
+  --color-route-local: #181c22;
   --color-route-rovo: #0a7a9c;
   --color-route-mock: #7a8493;
 
-  --shadow-card: 0 1px 2px rgb(18 21 26 / 0.06), 0 1px 1px rgb(18 21 26 / 0.04);
-  --shadow-pop: 0 18px 40px -12px rgb(18 21 26 / 0.28), 0 3px 8px rgb(18 21 26 / 0.1);
+  --shadow-card: 0 1px 2px rgb(16 20 26 / 0.04), 0 1px 1px rgb(16 20 26 / 0.03);
+  --shadow-pop: 0 18px 40px -12px rgb(16 20 26 / 0.22), 0 3px 8px rgb(16 20 26 / 0.08);
   --ease-out: cubic-bezier(0.16, 1, 0.3, 1);
 }
 
 :root {
   color-scheme: light;
-  accent-color: var(--color-ink);
+  accent-color: var(--color-accent);
   caret-color: var(--color-accent);
+}
+
+:root[data-theme="dark"] {
+  color-scheme: dark;
+  --color-canvas: #0d0f13;
+  --color-surface: #14171d;
+  --color-sunken: #1c2029;
+  --color-line: #232833;
+  --color-line-strong: #323948;
+  --color-ink: #eef1f6;
+  --color-ink-2: #b4bcc9;
+  --color-ink-3: #7d8696;
+  --color-accent: #5b82ff;
+  --color-accent-soft: #1a2542;
+
+  --color-ok: #34d399;
+  --color-ok-soft: #112a22;
+  --color-warn: #f5b449;
+  --color-warn-soft: #2e2311;
+  --color-bad: #f87171;
+  --color-bad-soft: #31171a;
+
+  --color-route-local: #3b4352;
+
+  --shadow-card: 0 1px 2px rgb(0 0 0 / 0.3), 0 1px 1px rgb(0 0 0 / 0.2);
+  --shadow-pop: 0 20px 44px -12px rgb(0 0 0 / 0.6), 0 4px 12px rgb(0 0 0 / 0.35);
 }
 
 html, body, #root { height: 100%; }
