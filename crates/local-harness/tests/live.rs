@@ -60,3 +60,63 @@ async fn fixes_a_typo_with_a_real_model() {
     );
     assert!(!out.events.is_empty());
 }
+
+/// A task with several files and a test loop: read the failing test, fix the code, re-run.
+#[tokio::test]
+#[ignore = "needs a running local model server"]
+async fn fixes_a_failing_unit_test_with_a_real_model() {
+    if std::env::var("ANVIL_LIVE_LOCAL").is_err() {
+        eprintln!("set ANVIL_LIVE_LOCAL=1 to run");
+        return;
+    }
+    let work = tempfile::tempdir().unwrap();
+    let w = work.path();
+    std::fs::write(
+        w.join("calc.py"),
+        "def add(a, b):\n    return a - b\n\n\ndef mul(a, b):\n    return a * b\n",
+    )
+    .unwrap();
+    std::fs::write(
+        w.join("test_calc.py"),
+        "import unittest\nfrom calc import add, mul\n\n\nclass T(unittest.TestCase):\n    def test_add(self):\n        self.assertEqual(add(2, 3), 5)\n\n    def test_mul(self):\n        self.assertEqual(mul(2, 3), 6)\n\n\nif __name__ == \"__main__\":\n    unittest.main()\n",
+    )
+    .unwrap();
+    let store = Store::open_in_memory().unwrap();
+    let project = store.create_project("p", "/tmp/p", "main").unwrap();
+    let session = store
+        .create_session(
+            &project.id,
+            None,
+            "local",
+            "wt",
+            &w.to_string_lossy(),
+            AutonomyTier::High,
+            None,
+        )
+        .unwrap();
+    let (tx, _) = broadcast::channel(16);
+    let broker = Arc::new(Broker::new(
+        store,
+        tx,
+        HookBus::default(),
+        TurnRateLimiter::per_minute(1000),
+    ));
+    let adapter = LocalAdapter::new(broker, LocalConfig::from_env());
+    let out = adapter
+        .run_turn(TurnInput {
+            session_id: session.id,
+            worktree_path: w.to_path_buf(),
+            prompt: "Run `python3 -m unittest -v` in the project root. Fix whatever makes a test fail in calc.py (do not edit the tests), run the tests again to confirm they pass, then finish.".into(),
+            autonomy_tier: AutonomyTier::High,
+        })
+        .await
+        .expect("turn failed");
+    for e in &out.events {
+        let line = e.payload.to_string();
+        eprintln!("{:?} {}", e.kind, &line[..line.len().min(260)]);
+    }
+    let fixed = std::fs::read_to_string(w.join("calc.py")).unwrap();
+    eprintln!("calc.py now:\n{fixed}");
+    eprintln!("tokens: {:?}", out.usage);
+    assert!(fixed.contains("a + b"), "add() was not fixed");
+}
