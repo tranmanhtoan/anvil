@@ -33,10 +33,17 @@ export default defineConfig({
       '/v1': {
         target: daemon,
         changeOrigin: true,
+        ws: true,
         configure: (proxy) => {
           proxy.on('proxyReq', (req) => {
             const token = daemonToken()
             if (token) req.setHeader('authorization', `Bearer ${token}`)
+          })
+          // The terminal socket checks Origin against the daemon's own allowlist.
+          proxy.on('proxyReqWs', (req) => {
+            const token = daemonToken()
+            if (token) req.setHeader('authorization', `Bearer ${token}`)
+            req.setHeader('origin', daemon)
           })
         },
       },

@@ -43,3 +43,18 @@ jobs:
       - run: pnpm build
       - run: pnpm exec playwright install --with-deps chromium
       - run: pnpm e2e
+  shell:
+    # Tauri shell is outside the Cargo workspace; macOS needs no extra system packages.
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 11
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - run: pnpm install --frozen-lockfile && pnpm build
+        working-directory: apps/desktop
+      - run: cargo check --manifest-path apps/desktop/src-tauri/Cargo.toml

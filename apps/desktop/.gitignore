@@ -3,3 +3,5 @@ dist
 .e2e
 test-results
 playwright-report
+src-tauri/target
+src-tauri/gen

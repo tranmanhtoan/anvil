@@ -29,6 +29,7 @@ use tokio::sync::broadcast;
 use tokio_stream::wrappers::BroadcastStream;
 pub mod auth;
 mod specs;
+mod terminal;
 mod ux;
 
 #[derive(Clone)]
@@ -44,6 +45,8 @@ pub struct AppState {
     pub broker: Arc<Broker>,
     /// `<project_id>:<spec_id>` of every spec whose wave is running right now.
     spec_runs: Arc<std::sync::Mutex<std::collections::HashSet<String>>>,
+    /// Shell for the escape-hatch terminal (`ANVIL_TERMINAL_SHELL`); default: `$SHELL`.
+    pub terminal_shell: Option<String>,
 }
 
 impl AppState {
@@ -73,6 +76,7 @@ impl AppState {
             events_tx,
             broker,
             spec_runs: Arc::default(),
+            terminal_shell: std::env::var("ANVIL_TERMINAL_SHELL").ok().filter(|s| !s.is_empty()),
         })
     }
 
@@ -116,6 +120,7 @@ pub enum ApiError {
     BudgetExceeded(String),
     TooManyRequests(String),
     Conflict(String),
+    Forbidden(String),
     Internal(String),
 }
 
@@ -162,6 +167,7 @@ impl ApiError {
             | Self::BudgetExceeded(m)
             | Self::TooManyRequests(m)
             | Self::Conflict(m)
+            | Self::Forbidden(m)
             | Self::Internal(m) => m,
         }
     }
@@ -175,6 +181,7 @@ impl IntoResponse for ApiError {
             Self::NotImplemented(m) => (StatusCode::NOT_IMPLEMENTED, m),
             Self::BudgetExceeded(m) => (StatusCode::PAYMENT_REQUIRED, m),
             Self::Conflict(m) => (StatusCode::CONFLICT, m),
+            Self::Forbidden(m) => (StatusCode::FORBIDDEN, m),
             Self::TooManyRequests(m) => (StatusCode::TOO_MANY_REQUESTS, m),
             Self::Internal(m) => (StatusCode::INTERNAL_SERVER_ERROR, m),
         };
@@ -200,6 +207,7 @@ pub fn build_router(state: AppState) -> Router {
         .route("/v1/sessions/{id}/fork", post(fork_session))
         .route("/v1/sessions/{id}/apply", post(ux::apply_session))
         .route("/v1/sessions/{id}/diff", get(ux::session_diff))
+        .route("/v1/sessions/{id}/terminal", get(terminal::terminal))
         .route("/v1/settings", get(ux::get_settings).post(ux::update_settings))
         .route("/v1/specs", get(specs::list_specs))
         .route("/v1/specs/scan", post(specs::scan_specs))
@@ -1092,5 +1100,77 @@ mod tests {
         // Unknown spec and unknown engine.
         let missing = run("nope", false).await;
         assert_eq!(missing.status(), StatusCode::NOT_FOUND);
+    }
+
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn terminal_socket_runs_a_shell_in_the_worktree_and_checks_token_and_origin() {
+        use futures_util::SinkExt;
+        use tokio_tungstenite::connect_async;
+        use tokio_tungstenite::tungstenite::{Error as WsError, Message as WsMessage, client::IntoClientRequest};
+
+        let repo = tempfile::tempdir().unwrap();
+        let data = tempfile::tempdir().unwrap();
+        init_git_repo(repo.path());
+        let adapters_dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../adapters");
+        let mut state = AppState::new(data.path(), &adapters_dir).expect("app state");
+        state.terminal_shell = Some("/bin/sh".into());
+        let token = state.token.clone();
+        let app = build_router(state);
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = listener.local_addr().unwrap();
+        tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
+        let base = format!("http://{addr}");
+        let client = authed_client(&token);
+        let project: anvil_protocol::Project = client
+            .post(format!("{base}/v1/projects"))
+            .json(&CreateProjectRequest { name: "t".into(), root_path: repo.path().to_string_lossy().into(), default_branch: None })
+            .send().await.unwrap().json().await.unwrap();
+        let session: anvil_protocol::Session = client
+            .post(format!("{base}/v1/sessions"))
+            .json(&CreateSessionRequest { project_id: project.id, engine_id: "mock".into(), autonomy_tier: anvil_protocol::AutonomyTier::Low, budget_limit_usd: None })
+            .send().await.unwrap().json().await.unwrap();
+        let worktree_name = Path::new(&session.worktree_path).file_name().unwrap().to_string_lossy().to_string();
+        let url = format!("ws://{addr}/v1/sessions/{}/terminal", session.id);
+
+        // No token, wrong token: rejected before the upgrade.
+        for bad in [url.clone(), format!("{url}?token=nope")] {
+            match connect_async(bad).await {
+                Err(WsError::Http(res)) => assert_eq!(res.status(), 401),
+                other => panic!("expected 401, got {other:?}"),
+            }
+        }
+        // A browser page from another origin is refused even with the token.
+        let mut req = format!("{url}?token={token}").into_client_request().unwrap();
+        req.headers_mut().insert("origin", "http://evil.example".parse().unwrap());
+        match connect_async(req).await {
+            Err(WsError::Http(res)) => assert_eq!(res.status(), 403),
+            other => panic!("expected 403, got {other:?}"),
+        }
+
+        let (mut ws, _) = connect_async(format!("{url}?token={token}")).await.expect("connect");
+        ws.send(WsMessage::Text(r#"{"type":"resize","cols":100,"rows":30}"#.into())).await.unwrap();
+        ws.send(WsMessage::Binary(b"echo anvil-pty-$((20+22)); pwd; stty size\n".to_vec().into())).await.unwrap();
+        let mut seen = String::new();
+        let deadline = tokio::time::Instant::now() + Duration::from_secs(10);
+        while !(seen.contains("anvil-pty-42") && seen.contains(&worktree_name) && seen.contains("30 100")) {
+            let next = tokio::time::timeout_at(deadline, ws.next()).await.unwrap_or_else(|_| panic!("timed out; saw {seen:?}"));
+            match next {
+                Some(Ok(WsMessage::Binary(b))) => seen.push_str(&String::from_utf8_lossy(&b)),
+                Some(Ok(_)) => {}
+                other => panic!("socket ended early: {other:?}; saw {seen:?}"),
+            }
+        }
+        // Exiting the shell closes the socket.
+        ws.send(WsMessage::Binary(b"exit\n".to_vec().into())).await.unwrap();
+        let end = tokio::time::timeout(Duration::from_secs(10), async {
+            while let Some(Ok(m)) = ws.next().await {
+                if m.is_close() {
+                    return;
+                }
+            }
+        })
+        .await;
+        assert!(end.is_ok(), "socket stayed open after the shell exited");
     }
 }

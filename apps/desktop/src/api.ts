@@ -83,6 +83,10 @@ export type Frame =
 
 const TOKEN_KEY = 'anvil.token'
 
+/** Daemon origin. Empty in the browser (same origin, via the dev proxy); absolute in the Tauri shell. */
+let base = ''
+export const setBase = (url: string) => { base = url.replace(/\/$/, '') }
+
 /** Needed only when the UI is not served through the dev proxy (which injects the token). */
 export const getToken = (): string | null => localStorage.getItem(TOKEN_KEY)
 export const setToken = (t: string) => localStorage.setItem(TOKEN_KEY, t.trim())
@@ -98,7 +102,7 @@ async function call<T>(path: string, init?: { method?: string; body?: unknown })
   const token = getToken()
   if (token) headers.authorization = `Bearer ${token}`
   if (init?.body !== undefined) headers['content-type'] = 'application/json'
-  const res = await fetch(path, {
+  const res = await fetch(base + path, {
     method: init?.method ?? (init?.body !== undefined ? 'POST' : 'GET'),
     headers,
     body: init?.body === undefined ? undefined : JSON.stringify(init.body),
@@ -110,9 +114,16 @@ async function call<T>(path: string, init?: { method?: string; body?: unknown })
   return (await res.json()) as T
 }
 
+export const terminalUrl = (sessionId: string): string => {
+  const token = getToken()
+  const origin = base || location.origin
+  const q = token ? `?token=${encodeURIComponent(token)}` : ''
+  return `${origin.replace(/^http/, 'ws')}/v1/sessions/${sessionId}/terminal${q}`
+}
+
 export const streamUrl = (): string => {
   const token = getToken()
-  return token ? `/v1/stream?token=${encodeURIComponent(token)}` : '/v1/stream'
+  return token ? `${base}/v1/stream?token=${encodeURIComponent(token)}` : `${base}/v1/stream`
 }
 
 export const api = {

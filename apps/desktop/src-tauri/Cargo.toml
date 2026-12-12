@@ -1,0 +1,23 @@
+[package]
+name = "anvil-desktop-shell"
+version = "0.1.0"
+edition = "2024"
+license = "MIT"
+description = "Tauri v2 shell for the Anvil web UI: attaches to or starts anvild and shows approval notifications"
+
+# Not part of the root Cargo workspace on purpose: Tauri pulls in a webview toolchain that
+# `cargo test --workspace` and its CI should not need.
+[workspace]
+
+[lib]
+name = "anvil_desktop_shell"
+crate-type = ["staticlib", "cdylib", "rlib"]
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+
+[dependencies]
+anvil-protocol = { path = "../../../crates/core-protocol" }
+serde = { version = "1", features = ["derive"] }
+tauri = { version = "2", features = [] }
+tauri-plugin-notification = "2"

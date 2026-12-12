@@ -78,8 +78,10 @@ fn presented_token(req: &Request) -> Option<&str> {
     {
         return Some(t.trim());
     }
-    // Browsers' EventSource cannot set headers, so the SSE stream also accepts `?token=`.
-    if req.uri().path() == "/v1/stream" {
+    // Browsers' EventSource and WebSocket cannot set headers, so the SSE stream and the
+    // terminal socket also accept `?token=`.
+    let path = req.uri().path();
+    if path == "/v1/stream" || (path.starts_with("/v1/sessions/") && path.ends_with("/terminal")) {
         return req
             .uri()
             .query()?

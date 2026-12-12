@@ -4,6 +4,7 @@ import { useStore } from '../store'
 import { Badge, Button, Empty, sessionTone, shortSha } from '../ui'
 import { DiffView } from './DiffView'
 import { Dock } from './Dock'
+import { TerminalView } from './Terminal'
 
 const text = (v: unknown): string => (typeof v === 'string' ? v : v === undefined ? '' : JSON.stringify(v))
 
@@ -67,7 +68,7 @@ export function Thread() {
   const list = useMemo(() => (session ? events[session.id] ?? [] : []), [events, session])
   const [prompt, setPrompt] = useState('')
   const [sending, setSending] = useState(false)
-  const [tab, setTab] = useState<'conversation' | 'changes'>('conversation')
+  const [tab, setTab] = useState<'conversation' | 'changes' | 'terminal'>('conversation')
   const bottom = useRef<HTMLDivElement>(null)
 
   const draft = session ? drafts[session.id] : undefined
@@ -126,7 +127,7 @@ export function Thread() {
         <Badge>{session.autonomy_tier.replace('_', ' ')}</Badge>
         {session.spent_usd > 0 && <span className="text-xs text-slate-500">${session.spent_usd.toFixed(4)}</span>}
         <div role="tablist" className="ml-3 flex gap-1">
-          {(['conversation', 'changes'] as const).map((t) => (
+          {(['conversation', 'changes', 'terminal'] as const).map((t) => (
             <button
               key={t}
               role="tab"
@@ -134,7 +135,7 @@ export function Thread() {
               onClick={() => setTab(t)}
               className={`rounded px-2 py-0.5 text-xs ${tab === t ? 'bg-slate-700' : 'text-slate-400 hover:bg-slate-800'}`}
             >
-              {t === 'conversation' ? 'Conversation' : 'Changes'}
+              {t === 'conversation' ? 'Conversation' : t === 'changes' ? 'Changes' : 'Terminal'}
             </button>
           ))}
         </div>
@@ -152,8 +153,12 @@ export function Thread() {
           />
         </div>
       )}
+      {tab === 'terminal' && !closed && (
+        <div className="min-h-0 flex-1"><TerminalView sessionId={session.id} /></div>
+      )}
+      {tab === 'terminal' && closed && <Empty>This session was applied; its sandbox is gone.</Empty>}
       {tab === 'changes' && closed && <Empty>This session was applied; there are no pending changes.</Empty>}
-      <div className={`flex-1 space-y-3 overflow-auto p-4 ${tab === 'changes' ? 'hidden' : ''}`}>
+      <div className={`flex-1 space-y-3 overflow-auto p-4 ${tab !== 'conversation' ? 'hidden' : ''}`}>
         {list.length === 0 && <Empty>No events yet. Send the first instruction below.</Empty>}
         {list.map((e) => <EventRow key={e.seq} e={e} />)}
         {session.status === 'running' && <div className="text-xs text-sky-300">working…</div>}

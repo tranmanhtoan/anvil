@@ -1,4 +1,5 @@
 import { create } from 'zustand'
+import { notifyApproval } from './tauri'
 import { type Approval, type Frame, type Project, type Session, type SessionEvent, api, streamUrl } from './api'
 
 export type View = 'inbox' | 'specs' | 'thread'
@@ -102,6 +103,7 @@ export const useStore = create<UiState>((set, get) => ({
       } catch {
         return
       }
+      if (frame.type === 'APPROVAL_REQUESTED') void notifyApproval(frame.approval)
       set((s) => {
         const next = applyFrame(s, frame)
         const projectId = s.projectId ?? next.projects[0]?.id ?? null

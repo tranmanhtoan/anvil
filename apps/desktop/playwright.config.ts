@@ -20,6 +20,7 @@ export default defineConfig({
       env: {
         ANVIL_LOCAL_BASE_URL: `http://127.0.0.1:${MODEL}/v1`,
         ANVIL_LOCAL_MODEL: 'fake-model',
+        ANVIL_TERMINAL_SHELL: '/bin/sh',
       },
       reuseExistingServer: false,
       timeout: 60_000,

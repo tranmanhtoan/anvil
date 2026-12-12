@@ -76,6 +76,21 @@ test('forks a session from a checkpoint and carries the goal to the new agent', 
   await expect(page.getByPlaceholder(/What should the agent do/)).toHaveValue(/handed over from mock\. Goal: finish the job[\s\S]*f\.txt/)
 })
 
+test('opens the escape-hatch terminal in the session sandbox', async ({ page }) => {
+  await page.goto('/')
+  await expect(page.getByTitle('stream open')).toBeVisible()
+  await page.getByRole('button', { name: 'New session' }).click()
+  await page.getByRole('button', { name: 'Create' }).click()
+  await page.getByRole('tab', { name: 'Terminal' }).click()
+  await expect(page.getByText('(open)')).toBeVisible()
+
+  await page.locator('.xterm').click()
+  await page.keyboard.type('echo e2e-$((40+2)); pwd')
+  await page.keyboard.press('Enter')
+  await expect(page.locator('.xterm-rows')).toContainText('e2e-42')
+  await expect(page.locator('.xterm-rows')).toContainText('worktrees/wt-')
+})
+
 test('approves a gated tool call from the Inbox with the keyboard', async ({ page }) => {
   await page.goto('/')
   await expect(page.getByTitle('stream open')).toBeVisible()
