@@ -114,6 +114,7 @@ export const api = {
   events: (sessionId: string) => call<SessionEvent[]>(`/v1/sessions/${sessionId}/events`),
   createSession: (project_id: string, engine_id: string, autonomy_tier: AutonomyTier) =>
     call<Session>('/v1/sessions', { body: { project_id, engine_id, autonomy_tier } }),
+  diff: (sessionId: string) => call<{ files: string[]; diff: string }>(`/v1/sessions/${sessionId}/diff`),
   sendTurn: (sessionId: string, prompt: string) => call<unknown>(`/v1/sessions/${sessionId}/turn`, { body: { prompt } }),
   rewind: (sessionId: string, target_sha: string) => call<unknown>(`/v1/sessions/${sessionId}/rewind`, { body: { target_sha } }),
   specs: (project_id: string) => call<SpecsResponse>(`/v1/specs?project_id=${project_id}`),

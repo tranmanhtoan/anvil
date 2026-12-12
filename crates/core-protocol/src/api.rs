@@ -71,6 +71,14 @@ pub struct ForkSessionResponse {
     pub handoff: HandoffPacket,
 }
 
+/// Everything a session changed in its worktree since it forked from the user's HEAD.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct SessionDiffResponse {
+    pub files: Vec<String>,
+    /// Unified diff text (binary files appear as `GIT binary patch` blocks).
+    pub diff: String,
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct AdaptersResponse {
     pub adapters: Vec<AdapterManifest>,

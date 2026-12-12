@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import { type SessionEvent, api } from '../api'
 import { useStore } from '../store'
 import { Badge, Button, Empty, sessionTone, shortSha } from '../ui'
+import { DiffView } from './DiffView'
 
 const text = (v: unknown): string => (typeof v === 'string' ? v : v === undefined ? '' : JSON.stringify(v))
 
@@ -59,6 +60,7 @@ export function Thread() {
   const list = useMemo(() => (session ? events[session.id] ?? [] : []), [events, session])
   const [prompt, setPrompt] = useState('')
   const [sending, setSending] = useState(false)
+  const [tab, setTab] = useState<'conversation' | 'changes'>('conversation')
   const bottom = useRef<HTMLDivElement>(null)
 
   useEffect(() => {
@@ -69,11 +71,9 @@ export function Thread() {
   const checkpoints = list.filter((e) => e.kind === 'turn_complete' && e.shadow_sha)
   const closed = session.status === 'done'
 
-  const send = async () => {
-    const q = prompt.trim()
+  const sendPrompt = async (q: string) => {
     if (!q || sending) return
     setSending(true)
-    setPrompt('')
     try {
       await api.sendTurn(session.id, q)
     } catch (e) {
@@ -81,6 +81,17 @@ export function Thread() {
     } finally {
       setSending(false)
     }
+  }
+
+  const send = () => {
+    const q = prompt.trim()
+    setPrompt('')
+    void sendPrompt(q)
+  }
+
+  const comment = (q: string) => {
+    setTab('conversation')
+    void sendPrompt(q)
   }
 
   const rewind = async (sha: string) => {
@@ -99,10 +110,35 @@ export function Thread() {
         <Badge tone={sessionTone(session.status)}>{session.status.replace('_', ' ')}</Badge>
         <Badge>{session.autonomy_tier.replace('_', ' ')}</Badge>
         {session.spent_usd > 0 && <span className="text-xs text-slate-500">${session.spent_usd.toFixed(4)}</span>}
+        <div role="tablist" className="ml-3 flex gap-1">
+          {(['conversation', 'changes'] as const).map((t) => (
+            <button
+              key={t}
+              role="tab"
+              aria-selected={tab === t}
+              onClick={() => setTab(t)}
+              className={`rounded px-2 py-0.5 text-xs ${tab === t ? 'bg-slate-700' : 'text-slate-400 hover:bg-slate-800'}`}
+            >
+              {t === 'conversation' ? 'Conversation' : 'Changes'}
+            </button>
+          ))}
+        </div>
         <span className="ml-auto truncate font-mono text-[11px] text-slate-500" title={session.worktree_path}>{session.worktree_path}</span>
       </header>
 
-      <div className="flex-1 space-y-3 overflow-auto p-4">
+      {tab === 'changes' && !closed && (
+        <div className="flex-1 overflow-auto">
+          <DiffView
+            sessionId={session.id}
+            refreshKey={list.length}
+            checkpoint={checkpoints[checkpoints.length - 1]?.shadow_sha ?? null}
+            disabled={sending}
+            onComment={comment}
+          />
+        </div>
+      )}
+      {tab === 'changes' && closed && <Empty>This session was applied; there are no pending changes.</Empty>}
+      <div className={`flex-1 space-y-3 overflow-auto p-4 ${tab === 'changes' ? 'hidden' : ''}`}>
         {list.length === 0 && <Empty>No events yet. Send the first instruction below.</Empty>}
         {list.map((e) => <EventRow key={e.seq} e={e} />)}
         {session.status === 'running' && <div className="text-xs text-sky-300">working…</div>}
@@ -127,12 +163,12 @@ export function Thread() {
 
       <form
         className="flex gap-2 border-t border-slate-700/60 p-3"
-        onSubmit={(e) => { e.preventDefault(); void send() }}
+        onSubmit={(e) => { e.preventDefault(); send() }}
       >
         <textarea
           value={prompt}
           onChange={(e) => setPrompt(e.target.value)}
-          onKeyDown={(e) => { if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) { e.preventDefault(); void send() } }}
+          onKeyDown={(e) => { if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) { e.preventDefault(); send() } }}
           rows={2}
           disabled={closed}
           placeholder={closed ? 'This session was applied; start a new one.' : 'What should the agent do?  (Ctrl/Cmd+Enter to send)'}

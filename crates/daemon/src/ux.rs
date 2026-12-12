@@ -225,6 +225,25 @@ pub(crate) async fn apply_session(
     Ok(Json(ApplySessionResponse { files, applied: true }))
 }
 
+/// `GET /v1/sessions/{id}/diff`: the session's changes against the user's HEAD, for review.
+pub(crate) async fn session_diff(
+    State(state): State<AppState>,
+    AxumPath(id): AxumPath<String>,
+) -> Result<Json<anvil_protocol::SessionDiffResponse>, ApiError> {
+    let session = state.store.get_session(&id)?;
+    if session.status == SessionStatus::Done {
+        return Err(ApiError::Conflict("session was applied; its worktree no longer exists".into()));
+    }
+    let project = state.store.get_project(&session.project_id)?;
+    let (patch, files) = state
+        .worktrees
+        .export_patch(Path::new(&project.root_path), Path::new(&session.worktree_path))?;
+    Ok(Json(anvil_protocol::SessionDiffResponse {
+        files,
+        diff: String::from_utf8_lossy(&patch).into_owned(),
+    }))
+}
+
 pub(crate) async fn get_settings(
     State(state): State<AppState>,
 ) -> Result<Json<SettingsResponse>, ApiError> {

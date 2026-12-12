@@ -199,6 +199,7 @@ pub fn build_router(state: AppState) -> Router {
         .route("/v1/sessions/{id}/rewind", post(rewind_session))
         .route("/v1/sessions/{id}/fork", post(fork_session))
         .route("/v1/sessions/{id}/apply", post(ux::apply_session))
+        .route("/v1/sessions/{id}/diff", get(ux::session_diff))
         .route("/v1/settings", get(ux::get_settings).post(ux::update_settings))
         .route("/v1/specs", get(specs::list_specs))
         .route("/v1/specs/scan", post(specs::scan_specs))
@@ -744,6 +745,13 @@ mod tests {
         assert!(!second.created_session);
         assert_eq!(second.session.id, first.session.id);
         // Nothing reached the user's repo yet.
+        assert!(!repo.path().join("feature.rs").exists());
+        // The review diff shows the session's changes without touching the user's repo.
+        let diff: anvil_protocol::SessionDiffResponse = client
+            .get(format!("{base}/v1/sessions/{}/diff", first.session.id))
+            .send().await.unwrap().json().await.unwrap();
+        assert_eq!(diff.files, ["feature.rs", "src/b.rs"]);
+        assert!(diff.diff.contains("+++ b/feature.rs") && diff.diff.contains("+pub fn a() {}"), "{}", diff.diff);
         assert!(!repo.path().join("feature.rs").exists());
 
         let cur: CurrentResponse = client.get(format!("{base}/v1/current")).query(&[("root", root.as_str())])

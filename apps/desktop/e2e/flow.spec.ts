@@ -39,6 +39,17 @@ test('sends a turn, shows the checkpoint, and rewinds to it', async ({ page }) =
   await page.getByRole('button', { name: 'Send' }).click()
   await expect(page.getByText(/turn complete · 1 file\(s\): hello.txt/)).toBeVisible()
 
+  // Review the change and route an inline comment back to the agent.
+  await page.getByRole('tab', { name: 'Changes' }).click()
+  await expect(page.getByRole('heading', { name: /hello.txt/ })).toBeVisible()
+  await page.getByRole('button', { pressed: false }).filter({ hasText: 'hi' }).click()
+  await page.getByLabel('Review comment').fill('greet the user by name')
+  await page.getByRole('button', { name: 'Send to agent' }).click()
+  const bubble = page.getByText(/Review comment on `hello.txt`, lines 1/).first()
+  await expect(bubble).toBeVisible()
+  await expect(bubble).toContainText('> +hi')
+  await expect(bubble).toContainText('greet the user by name')
+
   const checkpoint = page.getByTitle('Restore the sandbox to this checkpoint').first()
   await expect(checkpoint).toBeVisible()
   page.once('dialog', (d) => void d.accept())
