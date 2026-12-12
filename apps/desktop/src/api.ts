@@ -22,6 +22,7 @@ export interface Session {
   created_at: string
 }
 
+export interface DiskUsage { worktree_bytes: number; shadow_bytes: number; free_bytes: number | null }
 export interface SessionEvent {
   seq: number
   session_id: string
@@ -141,6 +142,7 @@ export const api = {
   events: (sessionId: string) => call<SessionEvent[]>(`/v1/sessions/${sessionId}/events`),
   createSession: (project_id: string, engine_id: string, autonomy_tier: AutonomyTier) =>
     call<Session>('/v1/sessions', { body: { project_id, engine_id, autonomy_tier } }),
+  disk: (sessionId: string) => call<DiskUsage>(`/v1/sessions/${sessionId}/disk`),
   diff: (sessionId: string) => call<{ files: string[]; diff: string }>(`/v1/sessions/${sessionId}/diff`),
   fork: (sessionId: string, target_engine_id: string, goal: string, from_sha: string | null, dead_ends: string[] = []) =>
     call<{ session: Session; handoff: HandoffPacket }>(`/v1/sessions/${sessionId}/fork`, {

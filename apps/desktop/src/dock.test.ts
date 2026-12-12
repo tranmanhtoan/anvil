@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import type { SessionEvent } from './api'
-import { checkpoints, compactCount, handoffPrompt, lastPrompt, usageSummary } from './dock'
+import { checkpoints, compactCount, handoffPrompt, lastPrompt, usageSummary, contextSummary, formatBytes } from './dock'
 
 const ev = (seq: number, kind: SessionEvent['kind'], payload: Record<string, unknown>, sha: string | null = null): SessionEvent => ({
   seq, session_id: 's', kind, payload, shadow_sha: sha, created_at: '2026-01-01T00:00:00Z',
@@ -57,5 +57,21 @@ describe('usageSummary', () => {
 
   it('formats counts compactly', () => {
     expect([compactCount(950), compactCount(12345)]).toEqual(['950', '12.3k'])
+  })
+})
+
+describe('context and disk helpers', () => {
+  it('reports the context window left after the latest turn that reported it', () => {
+    const e = [
+      ev(1, 'turn_complete', { usage: { context_tokens: 8000, context_window: 32000 } }),
+      ev(2, 'turn_complete', { usage: { input_tokens: 0 } }),
+    ]
+    expect(contextSummary(e)).toEqual({ used: 8000, window: 32000, left: 24000, percent: 25 })
+    expect(contextSummary([ev(1, 'turn_complete', { usage: { context_tokens: 5, context_window: 0 } })])).toBeNull()
+  })
+  it('formats byte counts', () => {
+    expect(formatBytes(512)).toBe('512 B')
+    expect(formatBytes(1536)).toBe('1.5 KB')
+    expect(formatBytes(5 * 1024 ** 3)).toBe('5.0 GB')
   })
 })

@@ -128,6 +128,8 @@ impl EngineAdapter for LocalAdapter {
                 input_tokens: run.usage.input_tokens,
                 output_tokens: run.usage.output_tokens,
                 cached_tokens: run.usage.cached_tokens,
+                context_tokens: run.last_context,
+                context_window: limits.context_tokens as u64,
             },
         })
     }

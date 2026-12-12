@@ -71,6 +71,15 @@ pub struct ForkSessionResponse {
     pub handoff: HandoffPacket,
 }
 
+/// Disk space used by a session's sandbox copy and shadow store.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct SessionDiskResponse {
+    pub worktree_bytes: u64,
+    pub shadow_bytes: u64,
+    /// Free space on that disk, when the platform can tell.
+    pub free_bytes: Option<u64>,
+}
+
 /// Everything a session changed in its worktree since it forked from the user's HEAD.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct SessionDiffResponse {

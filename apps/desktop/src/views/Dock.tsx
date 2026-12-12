@@ -1,11 +1,27 @@
 import { useEffect, useMemo, useState } from 'react'
-import { type AdapterInfo, type Session, type SessionEvent, api } from '../api'
-import { checkpoints, compactCount, handoffPrompt, lastPrompt, usageSummary } from '../dock'
+import { type AdapterInfo, type DiskUsage, type Session, type SessionEvent, api } from '../api'
+import { checkpoints, compactCount, contextSummary, formatBytes, handoffPrompt, lastPrompt, usageSummary } from '../dock'
 import { useStore } from '../store'
 import { Button, Field, selectClass, shortSha } from '../ui'
 
+function Bar({ pct }: { pct: number }) {
+  return (
+    <span className="h-1.5 w-24 overflow-hidden rounded-full bg-sunken" aria-hidden>
+      <span className={`block h-full rounded-full ${pct > 80 ? 'bg-bad' : 'bg-ink'}`} style={{ width: `${pct}%` }} />
+    </span>
+  )
+}
 function CostMeter({ session, events, turns }: { session: Session; events: SessionEvent[]; turns: number }) {
   const usage = usageSummary(events)
+  const context = contextSummary(events)
+  const [disk, setDisk] = useState<DiskUsage | null>(null)
+  const turnsDone = events.filter((e) => e.kind === 'turn_complete').length
+  useEffect(() => {
+    if (session.status === 'done') return
+    let live = true
+    api.disk(session.id).then((d) => live && setDisk(d)).catch(() => live && setDisk(null))
+    return () => { live = false }
+  }, [session.id, session.status, turnsDone])
   const limit = session.budget_limit_usd
   const pct = limit ? Math.min(100, (session.spent_usd / limit) * 100) : 0
   return (
@@ -23,6 +39,25 @@ function CostMeter({ session, events, turns }: { session: Session; events: Sessi
         </span>
       ) : null}
       <span>{turns} turn(s)</span>
+      {context && (
+        <span
+          data-testid="context-meter"
+          className="flex items-center gap-2"
+          title="Context window of the model: size of the last prompt against the window the engine runs with."
+        >
+          context {compactCount(context.used)} of {compactCount(context.window)} · {compactCount(context.left)} left
+          <Bar pct={context.percent} />
+        </span>
+      )}
+      {disk && (
+        <span data-testid="disk-meter" title="Space the sandbox copy and its shadow store take on disk, and what is free on that disk.">
+          disk {formatBytes(disk.worktree_bytes + disk.shadow_bytes)}
+          {disk.free_bytes !== null && ` · ${formatBytes(disk.free_bytes)} free`}
+        </span>
+      )}
+      <span title="No engine reports a quota or rate limit through the interfaces Anvil uses, so none is shown.">
+        quota not reported
+      </span>
       {usage && (
         <span title="Tokens the engine reported. Cache = share of the last prompt served from the server's KV cache (only when the server reports it).">
           {compactCount(usage.input)} in · {compactCount(usage.output)} out

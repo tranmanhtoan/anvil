@@ -221,6 +221,7 @@ pub fn build_router(state: AppState) -> Router {
         .route("/v1/sessions/{id}/fork", post(fork_session))
         .route("/v1/sessions/{id}/apply", post(ux::apply_session))
         .route("/v1/sessions/{id}/diff", get(ux::session_diff))
+        .route("/v1/sessions/{id}/disk", get(ux::session_disk))
         .route("/v1/sessions/{id}/discard", post(ux::discard_session))
         .route("/v1/sessions/{id}/terminal", get(terminal::terminal))
         .route(
@@ -537,6 +538,8 @@ async fn send_turn(
                         "input_tokens": output.usage.input_tokens,
                         "output_tokens": output.usage.output_tokens,
                         "cached_tokens": output.usage.cached_tokens,
+                        "context_tokens": output.usage.context_tokens,
+                        "context_window": output.usage.context_window,
                     },
                 }),
                 Some(&post_sha),
@@ -877,6 +880,15 @@ mod tests {
         );
         assert!(!repo.path().join("feature.rs").exists());
 
+        let disk: anvil_protocol::SessionDiskResponse = client
+            .get(format!("{base}/v1/sessions/{}/disk", first.session.id))
+            .send()
+            .await
+            .unwrap()
+            .json()
+            .await
+            .unwrap();
+        assert!(disk.worktree_bytes > 0 && disk.shadow_bytes > 0, "{disk:?}");
         let cur: CurrentResponse = client
             .get(format!("{base}/v1/current"))
             .query(&[("root", root.as_str())])

@@ -50,6 +50,8 @@ pub enum Ending {
 pub struct AgentRun {
     pub events: Vec<EmittedEvent>,
     pub usage: Usage,
+    /// Prompt size of the last model call, i.e. how full the context window is.
+    pub last_context: u64,
     pub ending: Ending,
     pub steps: usize,
     pub nudges: usize,
@@ -79,6 +81,7 @@ pub async fn run_agent(
     let mut history = vec![Msg::User(user_message)];
     let mut events = Vec::new();
     let mut usage = Usage::default();
+    let mut last_context = 0u64;
     let (mut nudges, mut steps) = (0, 0);
     let ending = loop {
         if steps >= limits.max_steps {
@@ -100,6 +103,9 @@ pub async fn run_agent(
         let reply = client
             .complete(&prefix.system, &prefix.tools, &history)
             .await?;
+        if reply.usage.input_tokens > 0 {
+            last_context = reply.usage.input_tokens + reply.usage.output_tokens;
+        }
         usage.input_tokens += reply.usage.input_tokens;
         usage.output_tokens += reply.usage.output_tokens;
         usage.cached_tokens += reply.usage.cached_tokens;
@@ -199,6 +205,7 @@ pub async fn run_agent(
     Ok(AgentRun {
         events,
         usage,
+        last_context,
         ending,
         steps,
         nudges,

@@ -217,6 +217,10 @@ pub struct TokenUsage {
     pub output_tokens: u64,
     /// Part of `input_tokens` the server served from its prompt (KV) cache.
     pub cached_tokens: u64,
+    /// Size of the last prompt sent to the model (what the context window currently holds).
+    pub context_tokens: u64,
+    /// The engine's context window in tokens (0 when unknown).
+    pub context_window: u64,
 }
 
 #[derive(Debug, Clone)]

@@ -62,3 +62,33 @@ export function usageSummary(events: SessionEvent[]): UsageSummary | null {
 }
 
 export const compactCount = (n: number): string => (n >= 1000 ? `${(n / 1000).toFixed(1)}k` : String(n))
+
+export interface ContextSummary {
+  used: number
+  window: number
+  left: number
+  /** Share of the window in use (0-100). */
+  percent: number
+}
+/** How full the engine's context window was at the end of the last turn that reported it. */
+export function contextSummary(events: SessionEvent[]): ContextSummary | null {
+  for (let i = events.length - 1; i >= 0; i--) {
+    const e = events[i]
+    const u = e?.kind === 'turn_complete' ? (e.payload.usage as Record<string, number> | undefined) : undefined
+    const window = u?.context_window ?? 0
+    const tokens = u?.context_tokens ?? 0
+    if (window > 0 && tokens > 0) {
+      const used = Math.min(tokens, window)
+      return { used, window, left: window - used, percent: Math.round((used / window) * 100) }
+    }
+  }
+  return null
+}
+export function formatBytes(n: number): string {
+  if (n < 1024) return `${n} B`
+  const units = ['KB', 'MB', 'GB', 'TB']
+  let v = n / 1024
+  let i = 0
+  while (v >= 1024 && i < units.length - 1) { v /= 1024; i++ }
+  return `${v.toFixed(v < 10 ? 1 : 0)} ${units[i]}`
+}

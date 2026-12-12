@@ -495,3 +495,57 @@ fn expand_home(raw: &str) -> String {
         None => raw.to_string(),
     }
 }
+
+/// Bytes under `path`, not following symlinks; unreadable entries count as 0.
+fn dir_size(path: &Path) -> u64 {
+    let Ok(meta) = std::fs::symlink_metadata(path) else {
+        return 0;
+    };
+    if meta.is_file() {
+        return meta.len();
+    }
+    if !meta.is_dir() {
+        return 0;
+    }
+    std::fs::read_dir(path)
+        .map(|rd| rd.flatten().map(|e| dir_size(&e.path())).sum())
+        .unwrap_or(0)
+}
+
+/// Free bytes on the filesystem holding `path` (`df -Pk`; `None` where `df` is missing).
+fn free_bytes(path: &Path) -> Option<u64> {
+    let out = std::process::Command::new("df")
+        .args(["-Pk"])
+        .arg(path)
+        .output()
+        .ok()?;
+    let text = String::from_utf8_lossy(&out.stdout);
+    let kib: u64 = text.lines().nth(1)?.split_whitespace().nth(3)?.parse().ok()?;
+    Some(kib * 1024)
+}
+
+/// `GET /v1/sessions/{id}/disk`: what the session's sandbox copy and shadow store occupy,
+/// and how much space is left on that disk.
+pub(crate) async fn session_disk(
+    State(state): State<AppState>,
+    AxumPath(id): AxumPath<String>,
+) -> Result<Json<anvil_protocol::SessionDiskResponse>, ApiError> {
+    let session = state.store.get_session(&id)?;
+    if session.status == SessionStatus::Done {
+        return Err(ApiError::Conflict("session is closed; its sandbox is gone".into()));
+    }
+    let worktree = PathBuf::from(&session.worktree_path);
+    let shadow = state
+        .worktrees
+        .open_shadow(&session.worktree_id, worktree.clone())?
+        .shadow_dir()
+        .to_path_buf();
+    let res = tokio::task::spawn_blocking(move || anvil_protocol::SessionDiskResponse {
+        worktree_bytes: dir_size(&worktree),
+        shadow_bytes: dir_size(&shadow),
+        free_bytes: free_bytes(&shadow),
+    })
+    .await
+    .map_err(|e| ApiError::Internal(e.to_string()))?;
+    Ok(Json(res))
+}
