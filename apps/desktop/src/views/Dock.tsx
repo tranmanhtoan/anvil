@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react'
 import { type AdapterInfo, type DiskUsage, type Session, type SessionEvent, api } from '../api'
-import { checkpoints, compactCount, contextSummary, formatBytes, handoffPrompt, lastPrompt, usageSummary } from '../dock'
+import { checkpoints, compactCount, contextSummary, formatBytes, quotaWindows, resetsIn, handoffPrompt, lastPrompt, usageSummary } from '../dock'
 import { useStore } from '../store'
 import { Button, Field, selectClass, shortSha } from '../ui'
 
@@ -14,6 +14,7 @@ function Bar({ pct }: { pct: number }) {
 function CostMeter({ session, events, turns }: { session: Session; events: SessionEvent[]; turns: number }) {
   const usage = usageSummary(events)
   const context = contextSummary(events)
+  const quota = quotaWindows(events)
   const [disk, setDisk] = useState<DiskUsage | null>(null)
   const turnsDone = events.filter((e) => e.kind === 'turn_complete').length
   useEffect(() => {
@@ -55,9 +56,17 @@ function CostMeter({ session, events, turns }: { session: Session; events: Sessi
           {disk.free_bytes !== null && ` · ${formatBytes(disk.free_bytes)} free`}
         </span>
       )}
-      <span title="No engine reports a quota or rate limit through the interfaces Anvil uses, so none is shown.">
-        quota not reported
-      </span>
+      {quota.length > 0 ? (
+        quota.map((w) => (
+          <span key={w.label} data-testid="quota-meter" className="flex items-center gap-2" title="Usage limit of your account as the engine reports it after the last turn.">
+            {w.label} {w.used_percent}% used · {100 - w.used_percent}% left
+            <Bar pct={w.used_percent} />
+            {resetsIn(w.resets_at, Date.now())}
+          </span>
+        ))
+      ) : (
+        <span title="Only Codex reports account usage limits through the interfaces Anvil uses.">quota not reported</span>
+      )}
       {usage && (
         <span title="Tokens the engine reported. Cache = share of the last prompt served from the server's KV cache (only when the server reports it).">
           {compactCount(usage.input)} in · {compactCount(usage.output)} out

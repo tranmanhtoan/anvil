@@ -534,6 +534,7 @@ async fn send_turn(
                 json!({
                     "changed_files": changed,
                     "cost_usd": output.cost_usd,
+                    "quota": output.quota,
                     "usage": {
                         "input_tokens": output.usage.input_tokens,
                         "output_tokens": output.usage.output_tokens,

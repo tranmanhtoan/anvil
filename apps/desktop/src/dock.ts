@@ -92,3 +92,22 @@ export function formatBytes(n: number): string {
   while (v >= 1024 && i < units.length - 1) { v /= 1024; i++ }
   return `${v.toFixed(v < 10 ? 1 : 0)} ${units[i]}`
 }
+
+export interface QuotaWindow { label: string; used_percent: number; resets_at: number | null }
+/** Usage-limit windows from the latest turn that reported any (Codex today). */
+export function quotaWindows(events: SessionEvent[]): QuotaWindow[] {
+  for (let i = events.length - 1; i >= 0; i--) {
+    const e = events[i]
+    const q = e?.kind === 'turn_complete' ? e.payload.quota : undefined
+    if (Array.isArray(q) && q.length > 0) return q as QuotaWindow[]
+  }
+  return []
+}
+/** "resets in 2h 10m" from a unix-seconds timestamp; empty when unknown or past. */
+export function resetsIn(resetsAt: number | null, nowMs: number): string {
+  if (resetsAt === null) return ''
+  const mins = Math.round((resetsAt * 1000 - nowMs) / 60000)
+  if (mins <= 0) return ''
+  const d = Math.floor(mins / 1440), h = Math.floor((mins % 1440) / 60), m = mins % 60
+  return `resets in ${d ? `${d}d ${h}h` : h ? `${h}h ${m}m` : `${m}m`}`
+}

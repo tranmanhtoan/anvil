@@ -223,11 +223,24 @@ pub struct TokenUsage {
     pub context_window: u64,
 }
 
+/// One usage-limit window an engine reports for the user's account (for example Codex's
+/// 5-hour and weekly windows).
+#[derive(Debug, Clone, PartialEq, serde::Serialize)]
+pub struct QuotaWindow {
+    pub label: String,
+    pub used_percent: u32,
+    /// Unix seconds when the window resets.
+    pub resets_at: Option<i64>,
+    pub window_mins: Option<i64>,
+}
+
 #[derive(Debug, Clone)]
 pub struct TurnOutput {
     pub events: Vec<EmittedEvent>,
     pub cost_usd: f64,
     pub usage: TokenUsage,
+    /// Usage-limit windows, when the engine reports them (empty otherwise).
+    pub quota: Vec<QuotaWindow>,
 }
 
 #[async_trait]
@@ -315,6 +328,7 @@ impl EngineAdapter for MockReplayAdapter {
             events,
             cost_usd: 0.0,
             usage: TokenUsage::default(),
+            quota: Vec::new(),
         })
     }
 }

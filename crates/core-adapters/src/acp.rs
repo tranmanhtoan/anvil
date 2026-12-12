@@ -363,6 +363,7 @@ impl EngineAdapter for AcpAdapter {
                 events: h.events,
                 cost_usd: 0.0,
                 usage: Default::default(),
+                quota: Vec::new(),
             }),
         }
     }

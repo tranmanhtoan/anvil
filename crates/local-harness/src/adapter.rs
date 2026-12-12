@@ -131,6 +131,7 @@ impl EngineAdapter for LocalAdapter {
                 context_tokens: run.last_context,
                 context_window: limits.context_tokens as u64,
             },
+            quota: Vec::new(),
         })
     }
 }

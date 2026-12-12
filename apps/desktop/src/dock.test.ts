@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import type { SessionEvent } from './api'
-import { checkpoints, compactCount, handoffPrompt, lastPrompt, usageSummary, contextSummary, formatBytes } from './dock'
+import { checkpoints, compactCount, handoffPrompt, lastPrompt, usageSummary, contextSummary, formatBytes, quotaWindows, resetsIn } from './dock'
 
 const ev = (seq: number, kind: SessionEvent['kind'], payload: Record<string, unknown>, sha: string | null = null): SessionEvent => ({
   seq, session_id: 's', kind, payload, shadow_sha: sha, created_at: '2026-01-01T00:00:00Z',
@@ -73,5 +73,19 @@ describe('context and disk helpers', () => {
     expect(formatBytes(512)).toBe('512 B')
     expect(formatBytes(1536)).toBe('1.5 KB')
     expect(formatBytes(5 * 1024 ** 3)).toBe('5.0 GB')
+  })
+})
+
+describe('quota helpers', () => {
+  it('takes the quota of the latest turn that has one', () => {
+    const q = [{ label: '5-hour window', used_percent: 37, resets_at: 100 }]
+    expect(quotaWindows([ev(1, 'turn_complete', { quota: q }), ev(2, 'turn_complete', { quota: [] })])).toEqual(q)
+    expect(quotaWindows([])).toEqual([])
+  })
+  it('words the time until reset', () => {
+    expect(resetsIn(null, 0)).toBe('')
+    expect(resetsIn(60, 120000)).toBe('')
+    expect(resetsIn(7500, 0)).toBe('resets in 2h 5m')
+    expect(resetsIn(2 * 86400 + 3600, 0)).toBe('resets in 2d 1h')
   })
 })

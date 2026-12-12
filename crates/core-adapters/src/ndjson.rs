@@ -172,6 +172,7 @@ impl EngineAdapter for NdjsonAdapter {
                 events,
                 cost_usd,
                 usage: Default::default(),
+                quota: Vec::new(),
             }),
             (Ok(Ok(())), Some(Err(msg))) => Err(AdapterError::Execution(msg)),
             (Ok(Ok(())), None) => Err(AdapterError::Execution(format!(

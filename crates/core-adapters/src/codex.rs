@@ -46,6 +46,31 @@ struct Client {
     done: Option<Result<(), String>>,
 }
 
+/// Usage windows from an `account/rateLimits/read` response (the user's own account, as the
+/// logged-in Codex CLI reports it).
+fn quota_windows(res: &Value) -> Vec<crate::QuotaWindow> {
+    let snap = &res["rateLimits"];
+    ["primary", "secondary"]
+        .into_iter()
+        .filter_map(|key| {
+            let w = &snap[key];
+            let used = w["usedPercent"].as_u64()?;
+            let mins = w["windowDurationMins"].as_i64();
+            Some(crate::QuotaWindow {
+                label: match mins {
+                    Some(m) if m % 1440 == 0 => format!("{}-day window", m / 1440),
+                    Some(m) if m % 60 == 0 => format!("{}-hour window", m / 60),
+                    Some(m) => format!("{m}-minute window"),
+                    None => key.to_string(),
+                },
+                used_percent: used.min(100) as u32,
+                resets_at: w["resetsAt"].as_i64(),
+                window_mins: mins,
+            })
+        })
+        .collect()
+}
+
 fn command_text(v: &Value) -> String {
     match v {
         Value::String(s) => s.clone(),
@@ -187,6 +212,7 @@ impl EngineAdapter for CodexAdapter {
             file_changes: HashMap::new(),
             done: None,
         };
+        let mut quota = Vec::new();
         let cwd = input.worktree_path.to_string_lossy().into_owned();
         // Codex's own sandbox is a second fence; the broker decides each approval.
         let sandbox = if tier == AutonomyTier::ReadOnly {
@@ -223,7 +249,17 @@ impl EngineAdapter for CodexAdapter {
                 }),
             )
             .await?;
-            rpc.pump_until_done(&mut h).await
+            rpc.pump_until_done(&mut h).await?;
+            // Best effort: usage limits of the account, from Codex itself. Never fails the turn.
+            if let Ok(Ok(res)) = tokio::time::timeout(
+                std::time::Duration::from_secs(3),
+                rpc.call(&mut h, "account/rateLimits/read", json!(null)),
+            )
+            .await
+            {
+                quota = quota_windows(&res);
+            }
+            Ok(())
         };
         let res = tokio::time::timeout(TURN_TIMEOUT, turn).await;
         child.kill_tree();
@@ -235,10 +271,31 @@ impl EngineAdapter for CodexAdapter {
                     events: h.events,
                     cost_usd: 0.0,
                     usage: Default::default(),
+                    quota,
                 }),
                 Some(Err(m)) => Err(AdapterError::Execution(m)),
                 None => Err(AdapterError::Execution("turn did not complete".into())),
             },
         }
+    }
+}
+
+#[cfg(test)]
+mod quota_tests {
+    use super::*;
+
+    #[test]
+    fn reads_both_windows_from_a_real_response_shape() {
+        let res = json!({"rateLimits": {
+            "primary": {"usedPercent": 37, "windowDurationMins": 300, "resetsAt": 1797102503},
+            "secondary": {"usedPercent": 16, "windowDurationMins": 10080, "resetsAt": null}
+        }});
+        let w = quota_windows(&res);
+        assert_eq!(w.len(), 2);
+        assert_eq!((w[0].label.as_str(), w[0].used_percent), ("5-hour window", 37));
+        assert_eq!(w[0].resets_at, Some(1797102503));
+        assert_eq!(w[1].label, "7-day window");
+        assert_eq!(w[1].resets_at, None);
+        assert!(quota_windows(&json!({"rateLimits": {"primary": null}})).is_empty());
     }
 }
