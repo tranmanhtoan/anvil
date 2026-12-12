@@ -18,11 +18,13 @@ test('adds a project from the sidebar and explains a wrong path', async ({ page 
   await page.getByRole('button', { name: 'Add project' }).click()
   await page.getByPlaceholder('/Users/you/dev/my-app').fill('/definitely/not/a/folder')
   await page.getByRole('button', { name: 'Add project' }).click()
-  await expect(page.getByRole('alert')).toContainText('is not a folder')
+  await expect(page.getByRole('alert')).toContainText('is not an existing folder')
 
   await page.getByPlaceholder('/Users/you/dev/my-app').fill(repo)
   await page.getByRole('button', { name: 'Add project' }).click()
   await expect(page.getByPlaceholder('/Users/you/dev/my-app')).toBeHidden()
+  await expect(page.getByRole('heading', { name: 'Projects' })).toBeVisible()
+  await expect(page.getByRole('button', { name: 'demo' })).toHaveAttribute('aria-current', 'true')
 })
 
 test('runs a spec diamond wave by wave from the Specs view', async ({ page }) => {

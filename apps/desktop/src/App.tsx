@@ -16,7 +16,7 @@ const TIERS: { id: AutonomyTier; label: string }[] = [
 
 /** Registers a git project by folder path. Shown prominently until the first one exists. */
 function AddProject() {
-  const { projects, setError } = useStore()
+  const { projects, projectId, setProject, setError } = useStore()
   const [open, setOpen] = useState(false)
   const [path, setPath] = useState('')
   const [busy, setBusy] = useState(false)
@@ -24,9 +24,29 @@ function AddProject() {
 
   if (!forced && !open) {
     return (
-      <Button tone="quiet" icon="plus" onClick={() => setOpen(true)} className="w-full justify-start text-ink-2">
-        Add project
-      </Button>
+      <div className="space-y-1">
+        <h2 className="px-1 text-xs font-semibold text-ink-3">Projects</h2>
+        <ul className="space-y-0.5">
+          {projects.map((p) => (
+            <li key={p.id}>
+              <button
+                onClick={() => setProject(p.id)}
+                aria-current={p.id === projectId ? 'true' : undefined}
+                title={p.root_path}
+                className={`flex w-full items-center gap-2 rounded-md px-2.5 py-1.5 text-left text-[13px] ${
+                  p.id === projectId ? 'bg-sunken font-semibold text-ink' : 'text-ink-2 hover:bg-sunken'
+                }`}
+              >
+                <Icon name="folder" size={15} />
+                <span className="truncate">{p.name}</span>
+              </button>
+            </li>
+          ))}
+        </ul>
+        <Button tone="quiet" icon="plus" onClick={() => setOpen(true)} className="w-full justify-start text-ink-2">
+          Add project
+        </Button>
+      </div>
     )
   }
 
@@ -37,7 +57,7 @@ function AddProject() {
       const p = await api.openProject(path)
       useStore.setState((s) => ({
         projects: s.projects.some((x) => x.id === p.id) ? s.projects : [...s.projects, p],
-        projectId: s.projectId ?? p.id,
+        projectId: p.id,
       }))
       setPath('')
       setOpen(false)
