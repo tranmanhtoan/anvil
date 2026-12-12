@@ -175,6 +175,10 @@ struct Rig {
 }
 
 async fn rig(wire: WireKind, script: Vec<Step>) -> Rig {
+    rig_with_window(wire, script, AgentLimits::default().context_tokens).await
+}
+
+async fn rig_with_window(wire: WireKind, script: Vec<Step>, context_tokens: usize) -> Rig {
     let mock = Arc::new(Mock {
         script: Mutex::new(script.into()),
         ..Default::default()
@@ -231,6 +235,7 @@ async fn rig(wire: WireKind, script: Vec<Step>) -> Rig {
         limits: AgentLimits {
             max_steps: 10,
             max_nudges: 2,
+            context_tokens,
         },
         idle_timeout: Duration::from_secs(5),
         ..Default::default()
@@ -625,4 +630,55 @@ async fn server_errors_fail_the_turn_with_a_readable_message() {
         "{err}"
     );
     let _: &Path = r.work.path();
+}
+
+#[tokio::test]
+async fn a_history_that_outgrows_the_window_is_compacted_and_the_prefix_stays_put() {
+    let mut script: Vec<Step> = (0..4)
+        .map(|_| Step::call("read_file", json!({"path":"big.txt"})))
+        .collect();
+    script.push(Step::call("finish_task", json!({"summary":"done"})));
+    // ~4k tokens per read of big.txt in a 9k window: the history cannot hold four of them.
+    let r = rig_with_window(WireKind::OpenAi, script, 9_000).await;
+    let big: String = (0..400)
+        .map(|i| format!("line {i:04} of the big file....\n"))
+        .collect();
+    std::fs::write(r.work.path().join("big.txt"), big).unwrap();
+    let out = r.run(AutonomyTier::Medium).await;
+
+    let notes: Vec<_> = out
+        .events
+        .iter()
+        .filter(|e| e.payload["compacted"] == true)
+        .collect();
+    assert!(!notes.is_empty(), "no compaction event");
+    assert!(
+        notes[0].payload["text"]
+            .as_str()
+            .unwrap()
+            .contains("context trimmed")
+    );
+    assert_eq!(out.events.last().unwrap().payload["text"], "done");
+
+    let reqs = r.requests();
+    assert_eq!(reqs.len(), 5);
+    let has_marker = |q: &Value| {
+        q["messages"]
+            .to_string()
+            .contains("Earlier steps were removed")
+    };
+    assert!(!has_marker(&reqs[1]));
+    assert!(has_marker(reqs.last().unwrap()));
+    // The system prompt and tool schemas are never touched, so that part of the cache survives.
+    for q in &reqs {
+        assert_eq!(q["messages"][0], reqs[0]["messages"][0]);
+        assert_eq!(q["tools"], reqs[0]["tools"]);
+    }
+    // The task message stays first after the system prompt.
+    assert!(
+        reqs.last().unwrap()["messages"][1]["content"]
+            .as_str()
+            .unwrap()
+            .starts_with("rename old_name")
+    );
 }

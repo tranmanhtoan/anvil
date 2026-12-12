@@ -4,6 +4,7 @@
 
 pub mod adapter;
 pub mod agent;
+pub mod compact;
 pub mod hashline;
 pub mod prompt;
 pub mod repair;

@@ -7,6 +7,7 @@ use anvil_protocol::EventKind;
 use serde_json::{Value, json};
 
 use crate::HarnessError;
+use crate::compact::{compact, prefix_tokens};
 use crate::prompt::StablePrefix;
 use crate::repair::{extract_embedded_calls, repair_json, split_think};
 use crate::tools::ToolEnv;
@@ -22,6 +23,8 @@ pub struct AgentLimits {
     pub max_steps: usize,
     /// Nudges sent after tool-less answers, before the answer is accepted as final.
     pub max_nudges: usize,
+    /// Context window of the model in tokens; the history is compacted to stay inside it.
+    pub context_tokens: usize,
 }
 
 impl Default for AgentLimits {
@@ -29,6 +32,7 @@ impl Default for AgentLimits {
         Self {
             max_steps: 30,
             max_nudges: 2,
+            context_tokens: crate::wire::DEFAULT_NUM_CTX as usize,
         }
     }
 }
@@ -71,6 +75,7 @@ pub async fn run_agent(
     limits: &AgentLimits,
 ) -> Result<AgentRun, HarnessError> {
     let known: Vec<&str> = prefix.tools.iter().map(|t| t.name.as_str()).collect();
+    let overhead = prefix_tokens(&prefix.system, &prefix.tools);
     let mut history = vec![Msg::User(user_message)];
     let mut events = Vec::new();
     let mut usage = Usage::default();
@@ -80,6 +85,18 @@ pub async fn run_agent(
             break Ending::StepLimit;
         }
         steps += 1;
+        if let Some(c) = compact(&mut history, overhead, limits.context_tokens) {
+            events.push(event(
+                EventKind::TextDelta,
+                json!({
+                    "text": format!(
+                        "(context trimmed to fit the window: ~{} → ~{} tokens; {} old outputs elided, {} old steps dropped)",
+                        c.tokens_before, c.tokens_after, c.elided_outputs, c.dropped_steps
+                    ),
+                    "compacted": true,
+                }),
+            ));
+        }
         let reply = client
             .complete(&prefix.system, &prefix.tools, &history)
             .await?;

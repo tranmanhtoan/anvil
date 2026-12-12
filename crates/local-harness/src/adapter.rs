@@ -116,7 +116,11 @@ impl EngineAdapter for LocalAdapter {
             session_id: input.session_id.clone(),
             tier: input.autonomy_tier,
         };
-        let run = run_agent(&client, &env, &prefix, user_message, &self.cfg.limits).await?;
+        let mut limits = self.cfg.limits.clone();
+        if let Some(n) = self.cfg.num_ctx {
+            limits.context_tokens = n as usize;
+        }
+        let run = run_agent(&client, &env, &prefix, user_message, &limits).await?;
         Ok(TurnOutput {
             events: run.events,
             cost_usd: 0.0,
