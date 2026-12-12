@@ -5,7 +5,7 @@ transport = "ndjson_stdio"
 
 [binary]
 command = "claude"
-args = ["-p", "--output-format", "stream-json", "--input-format", "stream-json"]
+args = ["-p", "--verbose", "--output-format", "stream-json", "--input-format", "stream-json"]
 windows_prefer_wsl = false
 install_hint = "https://claude.ai/code"
 

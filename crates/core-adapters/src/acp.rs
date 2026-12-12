@@ -2,6 +2,7 @@
 //!
 //! Every client-side request from the agent (`fs/*`, `session/request_permission`) is checked
 //! against the sandbox path policy and routed through `Broker::authorize`.
+use std::collections::HashSet;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::Duration;
@@ -39,9 +40,40 @@ fn category_for(kind: &str) -> ToolCategory {
     }
 }
 
+/// The category and a readable subject of a `session/request_permission`. ACP's `kind` is
+/// optional and Kiro leaves it out; Kiro's own `_meta.kiro.consent` says what the tool wants
+/// (`capability`) and on what (`resource`).
+fn permission_request(p: &Value) -> (ToolCategory, String, Option<String>) {
+    let tc = &p["toolCall"];
+    let title = tc["title"].as_str().unwrap_or("tool call");
+    let consent = &p["_meta"]["kiro"]["consent"];
+    let cap = consent["capability"].as_str().unwrap_or("");
+    let category = if cap.contains("write") {
+        ToolCategory::FsWrite
+    } else if cap.contains("read") {
+        ToolCategory::FsRead
+    } else if cap.contains("web") || cap.contains("network") || cap.contains("fetch") {
+        ToolCategory::Network
+    } else {
+        category_for(tc["kind"].as_str().unwrap_or(""))
+    };
+    let resource = consent["resource"]
+        .as_str()
+        .or_else(|| tc["locations"][0]["path"].as_str());
+    let subject = match resource {
+        Some(r) if r != title => format!("{title}: {r}"),
+        _ => title.to_string(),
+    };
+    (category, subject, resource.map(str::to_string))
+}
+
 struct Client {
     gate: Gate,
     events: Vec<EmittedEvent>,
+    /// Files whose edit the user just approved through `session/request_permission`. The
+    /// agent then performs the edit as an `fs/write_text_file` request; asking again for
+    /// the same file would make one edit need two approvals. Consumed by that write.
+    approved_writes: HashSet<PathBuf>,
 }
 
 #[async_trait]
@@ -118,14 +150,16 @@ impl Handler for Client {
                     .policy
                     .check_write(path?)
                     .map_err(|e| denied(e.to_string()))?;
-                self.gate
-                    .authorize(
-                        "fs/write_text_file",
-                        ToolCategory::FsWrite,
-                        &target.to_string_lossy(),
-                    )
-                    .await
-                    .map_err(denied)?;
+                if !self.approved_writes.remove(&target) {
+                    self.gate
+                        .authorize(
+                            "fs/write_text_file",
+                            ToolCategory::FsWrite,
+                            &target.to_string_lossy(),
+                        )
+                        .await
+                        .map_err(denied)?;
+                }
                 let content = p["content"]
                     .as_str()
                     .ok_or((-32602, "missing 'content'".to_string()))?;
@@ -148,10 +182,17 @@ impl Handler for Client {
                 Ok(Value::Null)
             }
             "session/request_permission" => {
-                let tc = &p["toolCall"];
-                let cat = category_for(tc["kind"].as_str().unwrap_or(""));
-                let title = tc["title"].as_str().unwrap_or("tool call");
-                let allowed = self.gate.authorize(title, cat, title).await.is_ok();
+                let title = p["toolCall"]["title"].as_str().unwrap_or("tool call");
+                let (cat, subject, resource) = permission_request(p);
+                let allowed = self.gate.authorize(title, cat, &subject).await.is_ok();
+                if allowed
+                    && cat == ToolCategory::FsWrite
+                    && let Some(target) = resource
+                        .as_deref()
+                        .and_then(|r| self.gate.policy.check_write(Path::new(r)).ok())
+                {
+                    self.approved_writes.insert(target);
+                }
                 let opts = p["options"].as_array().cloned().unwrap_or_default();
                 let wanted = if allowed { "allow_" } else { "reject_" };
                 let pick = opts
@@ -197,6 +238,7 @@ impl EngineAdapter for AcpAdapter {
                 tier: input.autonomy_tier,
             },
             events: Vec::new(),
+            approved_writes: HashSet::new(),
         };
         let cwd = input.worktree_path.to_string_lossy().into_owned();
         let turn = async {
@@ -243,5 +285,46 @@ impl EngineAdapter for AcpAdapter {
                 usage: Default::default(),
             }),
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn kiro_consent_metadata_decides_category_and_subject() {
+        let p = json!({
+            "toolCall": { "title": "Replace in File" },
+            "_meta": { "kiro": { "consent": { "capability": "fs_write", "resource": "hello.py" } } }
+        });
+        assert_eq!(
+            permission_request(&p),
+            (
+                ToolCategory::FsWrite,
+                "Replace in File: hello.py".to_string(),
+                Some("hello.py".to_string())
+            )
+        );
+    }
+
+    #[test]
+    fn falls_back_to_the_acp_kind_and_location() {
+        let p = json!({ "toolCall": { "title": "Read", "kind": "read", "locations": [{ "path": "/w/a.rs" }] } });
+        assert_eq!(
+            permission_request(&p),
+            (
+                ToolCategory::FsRead,
+                "Read: /w/a.rs".to_string(),
+                Some("/w/a.rs".to_string())
+            )
+        );
+        let unknown = json!({ "toolCall": { "title": "Mystery" } });
+        assert_eq!(
+            permission_request(&unknown),
+            (ToolCategory::ShellBuild, "Mystery".to_string(), None)
+        );
+        let web = json!({ "toolCall": { "title": "Search the web" }, "_meta": { "kiro": { "consent": { "capability": "web_search" } } } });
+        assert_eq!(permission_request(&web).0, ToolCategory::Network);
     }
 }

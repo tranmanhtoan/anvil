@@ -5,6 +5,7 @@ use anvil_protocol::{
 };
 use clap::{Parser, Subcommand};
 
+mod approvals;
 mod level1;
 mod spec;
 
@@ -60,6 +61,12 @@ enum Commands {
         #[command(subcommand)]
         action: SpecCmd,
     },
+    /// List actions an agent is waiting for you to approve
+    Approvals,
+    /// Allow a waiting action (id or its first characters, from `anvil approvals`)
+    Approve { id: String },
+    /// Refuse a waiting action
+    Deny { id: String },
     /// Manage projects
     Project {
         #[command(subcommand)]
@@ -196,6 +203,9 @@ async fn run(cli: Cli, client: &reqwest::Client, base: &str) -> anyhow::Result<(
             engine,
             new,
         } => level1::ask(client, base, prompt.join(" "), engine, new).await?,
+        Commands::Approvals => approvals::list(client, base).await?,
+        Commands::Approve { id } => approvals::decide(client, base, &id, true).await?,
+        Commands::Deny { id } => approvals::decide(client, base, &id, false).await?,
         Commands::Apply => level1::apply(client, base).await?,
         Commands::Rewind => level1::rewind(client, base).await?,
         Commands::Tier { level } => level1::tier(client, base, level).await?,

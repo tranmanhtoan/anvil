@@ -145,7 +145,17 @@ pub async fn ask(
         engine_id: engine,
         new_session,
     };
-    let r: AskResponse = send_json(client.post(format!("{base}/v1/ask")).json(&req)).await?;
+    // The turn can stall on an approval (an agent wants to edit a file at the default tier);
+    // `watch` asks you in this terminal until the turn is done.
+    let started = chrono::Utc::now() - chrono::Duration::seconds(2);
+    let turn = send_json::<AskResponse>(client.post(format!("{base}/v1/ask")).json(&req));
+    let r = tokio::select! {
+        r = turn => r?,
+        w = crate::approvals::watch(client, base, started) => {
+            w?;
+            anyhow::bail!("approval watcher stopped unexpectedly");
+        }
+    };
     if r.created_session {
         println!(
             "Started a new session in {} with {} (autonomy: {}).",

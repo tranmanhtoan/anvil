@@ -25,11 +25,16 @@
 ---
 
 ## Exact Next Task to Pick Up
-1. **Validate for real:** `local` on LM Studio/vLLM and bigger tasks, launch the Tauri shell (`cd apps/desktop && pnpm tauri dev`) and click through it, run kiro/claude/codex runners against the real CLIs.
+1. **Validate for real:** `claude-code` from your own terminal (see notes), `local` on LM Studio/vLLM, launch the Tauri shell (`cd apps/desktop && pnpm tauri dev`) and click through it, run kiro/claude/codex runners against the real CLIs.
 1b. **Small gaps:** code signing and notarization, Windows/Linux bundles.
 2. **Validate `local` on a real model** (see M3.2 notes: the one live run did not finish), then **M4 Mission Control UI** (`apps/desktop`); or
 3. **M2.3b remainder:** Rovo `http_sse` runner once its API is documented (waiting on the user / Atlassian docs).
 3. Known M2.4 gap to close first if specs matter: upstream task changes are not merged into a dependent task's worktree (see notes).
+
+Real engine CLIs (2026-12-12, kiro-cli 2.33.1 and Claude Code 2.1.87, both logged in on this Mac):
+- **kiro (ACP) works end to end** through `anvil ask --engine kiro` on a scratch repo: it reads through `fs/read_text_file` (mediated), asks permission to edit (`session/request_permission`), runs a script, fixes `hello.py` in the sandbox; the user's repo stays untouched. Findings and fixes: (1) it looked hung because the default tier (1 = low) makes every write/command wait for an approval and `anvil ask` gave no way to answer. `anvil ask` now watches approvals and asks `Allow? [y/N]` in the terminal (when stdin is not a TTY it prints `anvil approve <id>`), plus new `anvil approvals`, `anvil approve <id>`, `anvil deny <id>` (id prefix ok). (2) Kiro omits ACP `kind` in permission requests and sends `_meta.kiro.consent {capability, resource}`; the category (fs_write, not shell_build) and subject (`Replace in File: hello.py`) now come from it. (3) One edit needed two approvals (permission request, then the `fs/write_text_file` it triggers); an approved write is now remembered for the following write of the same file. (4) Pending approvals of a previous daemon process stayed `pending` forever; `anvild` now denies them on start (`abandoned: daemon restarted`). Each distinct action still asks once: at `low` that means one prompt per edit and per command.
+- **claude-code (NDJSON): one real bug fixed, run not verified.** `claude -p --output-format stream-json` requires `--verbose`; the manifest lacked it (now added). After that, a run through Anvil failed with `API Error: Unable to connect to API (ECONNREFUSED)` and a direct `claude -p "say ok"` from the agent's shell hangs even without Anvil, although `claude auth status` says logged in and `curl https://api.anthropic.com` answers. So it is an environment limit of the shell used here (likely credential/keychain access), not evidence about the runner. Needs a run from your own terminal. Note the NDJSON runner is observational: Claude Code's own permission mode applies in `-p`, Anvil's approvals do not gate it.
+- codex, antigravity, rovo: CLIs not installed here.
 
 Rovo `http_sse` runner: still not written, on purpose. Atlassian's public page "Use server mode in Rovo Dev CLI" documents only the endpoints: `rovodev serve <port>` (the manifest args lack the port), `GET /healthcheck`, `POST /v3/set_chat_message {message, enable_deep_plan}`, `GET /v3/stream_chat[?pause_on_call_tools_start=true]` (SSE), `POST /v3/resume_tool_calls {decisions:[{tool_call_id, deny_message}]}`, `POST /v3/sessions/create`, `POST /v3/cancel`. It does not document the SSE event payloads (how text, tool calls and end-of-turn look), which the runner needs to emit events, route approvals and detect the end of a turn. Writing it from guesses would only test my guesses, and a public repo that dumps Atlassian's source is off limits (AGENTS.md clean-room rule). `acli` is not installed here. Unblock: install `acli` and log in, or get Atlassian's event schema; then capture one real `stream_chat` and build the runner and fixtures from it.
 
@@ -116,6 +121,7 @@ M2.1 notes for the next agent:
 
 ---
 ## Verified Milestone Log
+- **Real kiro run + terminal approvals (2026-12-12):** `anvil ask --engine kiro` fixed a typo on a scratch repo with two approvals answered via `anvil approve`; `--verbose` added to claude-code; stale approvals cleaned on daemon start; 132 Rust tests green.
 - **Tauri sidecar (2026-12-12):** `anvild` bundled into `Anvil.app` through `externalBin`; build verified, app not launched.
 - **Hashline indent restore (2026-12-12):** `apply_edits_noted`, tool result notes; 29 unit + 11 integration tests.
 - **Context compaction (2026-12-12):** `compact.rs` + agent loop hook; 24 unit + 10 integration tests, one real small-window run on `qwen3:4b`.

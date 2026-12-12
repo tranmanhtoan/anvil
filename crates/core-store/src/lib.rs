@@ -460,6 +460,17 @@ impl Store {
         }
         self.get_approval(id).map(Some)
     }
+    /// Denies every pending approval. Called when the daemon starts: the turns that were
+    /// waiting on them died with the previous process, so nobody can act on them any more.
+    pub fn abandon_pending_approvals(&self) -> StoreResult<usize> {
+        let conn = self.conn.lock().expect("store lock");
+        Ok(conn.execute(
+            "UPDATE approvals SET status = 'denied', note = 'abandoned: daemon restarted', resolved_at = ?1
+             WHERE status = 'pending'",
+            params![Utc::now().timestamp_millis()],
+        )?)
+    }
+
     pub fn upsert_spec_wave(&self, task: &SpecWaveTask) -> StoreResult<()> {
         let depends_json = serde_json::to_string(&task.depends_on)?;
         let conn = self.conn.lock().expect("store lock");
@@ -589,6 +600,34 @@ fn row_to_spec_wave(row: &rusqlite::Row<'_>) -> rusqlite::Result<SpecWaveTask> {
 mod tests {
     use super::*;
     use serde_json::json;
+    #[test]
+    fn abandoning_pending_approvals_leaves_resolved_ones_alone() {
+        let store = Store::open_in_memory().unwrap();
+        let p = store.create_project("p", "/tmp/p", "main").unwrap();
+        let s = store
+            .create_session(
+                &p.id,
+                None,
+                "mock",
+                "wt",
+                "/tmp/wt",
+                AutonomyTier::Low,
+                None,
+            )
+            .unwrap();
+        let open = store.create_approval(&s.id, "t", "fs_write", "a").unwrap();
+        let done = store.create_approval(&s.id, "t", "fs_write", "b").unwrap();
+        store.resolve_approval(&done.id, true, None).unwrap();
+        assert_eq!(store.abandon_pending_approvals().unwrap(), 1);
+        let after = store.get_approval(&open.id).unwrap();
+        assert_eq!(after.status, ApprovalStatus::Denied);
+        assert_eq!(after.note.as_deref(), Some("abandoned: daemon restarted"));
+        assert_eq!(
+            store.get_approval(&done.id).unwrap().status,
+            ApprovalStatus::Approved
+        );
+        assert_eq!(store.abandon_pending_approvals().unwrap(), 0);
+    }
 
     #[test]
     fn persists_session_dag_and_events() {

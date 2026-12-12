@@ -58,6 +58,7 @@ impl AppState {
         std::fs::create_dir_all(data_dir)?;
         let token: Arc<str> = auth::load_or_create_token(data_dir)?.into();
         let store = Store::open(data_dir.join("anvil.db"))?;
+        store.abandon_pending_approvals()?;
         let worktrees = WorktreeManager::new(data_dir);
         let adapters = Arc::new(AdapterRegistry::load_with_builtins(adapters_dir.as_ref())?);
         let (events_tx, _) = broadcast::channel(256);
