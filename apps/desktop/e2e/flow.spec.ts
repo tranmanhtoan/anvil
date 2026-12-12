@@ -52,6 +52,9 @@ test('sends a turn, shows the checkpoint, and rewinds to it', async ({ page }) =
   await page.getByPlaceholder(/What should the agent do/).fill('write:hello.txt:hi')
   await page.getByRole('button', { name: 'Send' }).click()
   await expect(page.getByText(/turn complete · 1 file\(s\): hello.txt/)).toBeVisible()
+  // The tool call line names what was touched, and the result can be opened.
+  await expect(page.getByText('write_file').first()).toBeVisible()
+  await expect(page.getByText('"hello.txt"')).toBeVisible()
 
   // Review the change and route an inline comment back to the agent.
   await page.getByRole('tab', { name: 'Changes' }).click()

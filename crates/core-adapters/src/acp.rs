@@ -2,7 +2,7 @@
 //!
 //! Every client-side request from the agent (`fs/*`, `session/request_permission`) is checked
 //! against the sandbox path policy and routed through `Broker::authorize`.
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::Duration;
@@ -67,6 +67,116 @@ fn permission_request(p: &Value) -> (ToolCategory, String, Option<String>) {
     (category, subject, resource.map(str::to_string))
 }
 
+const MAX_OUTPUT_CHARS: usize = 4000;
+
+fn clip(text: String) -> String {
+    if text.chars().count() <= MAX_OUTPUT_CHARS {
+        return text;
+    }
+    let head: String = text.chars().take(MAX_OUTPUT_CHARS).collect();
+    format!("{head}… [truncated]")
+}
+
+/// Text of a tool result: ACP `content` blocks first, else `rawOutput` (a string, or an object
+/// with `output`).
+fn tool_output(u: &Value) -> String {
+    let from_blocks: Vec<String> = u["content"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(|b| match b["type"].as_str() {
+            Some("content") => b["content"]["text"].as_str().map(str::to_string),
+            Some("diff") => Some(format!("edited {}", b["path"].as_str().unwrap_or("a file"))),
+            _ => None,
+        })
+        .collect();
+    if !from_blocks.is_empty() {
+        return clip(from_blocks.join("\n"));
+    }
+    match &u["rawOutput"] {
+        Value::String(t) => clip(t.clone()),
+        Value::Object(o) => clip(
+            o.get("output")
+                .and_then(Value::as_str)
+                .unwrap_or_default()
+                .to_string(),
+        ),
+        _ => String::new(),
+    }
+}
+
+/// Turns one `session/update` into session events: merged message and reasoning text, tool
+/// calls with their input, and tool results with their output.
+fn apply_update(
+    events: &mut Vec<EmittedEvent>,
+    tool_names: &mut HashMap<String, String>,
+    u: &Value,
+) {
+    let text = u["content"]["text"].as_str().unwrap_or("");
+    let mut push_text = |thinking: bool| {
+        let same = events.last_mut().filter(|e| {
+            e.kind == EventKind::TextDelta
+                && e.payload["thinking"].as_bool().unwrap_or(false) == thinking
+        });
+        match same {
+            Some(last) => {
+                let joined = format!("{}{}", last.payload["text"].as_str().unwrap_or(""), text);
+                last.payload["text"] = json!(joined);
+            }
+            None if thinking => events.push(EmittedEvent {
+                kind: EventKind::TextDelta,
+                payload: json!({ "text": text, "thinking": true }),
+            }),
+            None => events.push(EmittedEvent {
+                kind: EventKind::TextDelta,
+                payload: json!({ "text": text }),
+            }),
+        }
+    };
+    match u["sessionUpdate"].as_str() {
+        Some("agent_message_chunk") => push_text(false),
+        Some("agent_thought_chunk") => push_text(true),
+        Some("tool_call") => {
+            let id = u["toolCallId"].as_str().unwrap_or_default().to_string();
+            let name = u["name"]
+                .as_str()
+                .or_else(|| u["title"].as_str())
+                .unwrap_or("tool")
+                .to_string();
+            tool_names.insert(id.clone(), name.clone());
+            events.push(EmittedEvent {
+                kind: EventKind::ToolCall,
+                payload: json!({
+                    "id": id,
+                    "tool": name,
+                    "summary": u["title"],
+                    "kind": u["kind"],
+                    "args": u["rawInput"],
+                }),
+            });
+        }
+        Some("tool_call_update")
+            if matches!(u["status"].as_str(), Some("completed" | "failed")) =>
+        {
+            let id = u["toolCallId"].as_str().unwrap_or_default();
+            let tool = tool_names
+                .get(id)
+                .cloned()
+                .or_else(|| u["name"].as_str().map(str::to_string));
+            events.push(EmittedEvent {
+                kind: EventKind::ToolResult,
+                payload: json!({
+                    "id": id,
+                    "tool": tool,
+                    "ok": u["status"] == "completed",
+                    "output": tool_output(u),
+                }),
+            });
+        }
+        _ => {}
+    }
+}
+
 struct Client {
     gate: Gate,
     events: Vec<EmittedEvent>,
@@ -74,6 +184,8 @@ struct Client {
     /// agent then performs the edit as an `fs/write_text_file` request; asking again for
     /// the same file would make one edit need two approvals. Consumed by that write.
     approved_writes: HashSet<PathBuf>,
+    /// Tool name per tool call id, so a result can say which tool it belongs to.
+    tool_names: HashMap<String, String>,
 }
 
 #[async_trait]
@@ -82,40 +194,7 @@ impl Handler for Client {
         if method != "session/update" {
             return;
         }
-        let u = &params["update"];
-        let text = u["content"]["text"].as_str().unwrap_or("");
-        match u["sessionUpdate"].as_str() {
-            Some("agent_message_chunk") => {
-                if let Some(last) = self.events.last_mut().filter(|e| {
-                    e.kind == EventKind::TextDelta && e.payload.get("thinking").is_none()
-                }) {
-                    let joined = format!("{}{}", last.payload["text"].as_str().unwrap_or(""), text);
-                    last.payload = json!({ "text": joined });
-                } else {
-                    self.events.push(EmittedEvent {
-                        kind: EventKind::TextDelta,
-                        payload: json!({ "text": text }),
-                    });
-                }
-            }
-            Some("agent_thought_chunk") => self.events.push(EmittedEvent {
-                kind: EventKind::TextDelta,
-                payload: json!({ "text": text, "thinking": true }),
-            }),
-            Some("tool_call") => self.events.push(EmittedEvent {
-                kind: EventKind::ToolCall,
-                payload: json!({ "tool": u["title"], "id": u["toolCallId"], "kind": u["kind"] }),
-            }),
-            Some("tool_call_update")
-                if matches!(u["status"].as_str(), Some("completed" | "failed")) =>
-            {
-                self.events.push(EmittedEvent {
-                    kind: EventKind::ToolResult,
-                    payload: json!({ "id": u["toolCallId"], "ok": u["status"] == "completed" }),
-                })
-            }
-            _ => {}
-        }
+        apply_update(&mut self.events, &mut self.tool_names, &params["update"]);
     }
 
     async fn request(&mut self, method: &str, p: &Value) -> Result<Value, (i64, String)> {
@@ -239,6 +318,7 @@ impl EngineAdapter for AcpAdapter {
             },
             events: Vec::new(),
             approved_writes: HashSet::new(),
+            tool_names: HashMap::new(),
         };
         let cwd = input.worktree_path.to_string_lossy().into_owned();
         let turn = async {
@@ -326,5 +406,80 @@ mod tests {
         );
         let web = json!({ "toolCall": { "title": "Search the web" }, "_meta": { "kiro": { "consent": { "capability": "web_search" } } } });
         assert_eq!(permission_request(&web).0, ToolCategory::Network);
+    }
+
+    #[test]
+    fn updates_become_readable_events() {
+        let mut events = Vec::new();
+        let mut names = HashMap::new();
+        let mut feed = |u: Value| apply_update(&mut events, &mut names, &u);
+        feed(
+            json!({ "sessionUpdate": "agent_thought_chunk", "content": { "type": "text", "text": "Let me " } }),
+        );
+        feed(
+            json!({ "sessionUpdate": "agent_thought_chunk", "content": { "type": "text", "text": "look." } }),
+        );
+        feed(json!({
+            "sessionUpdate": "tool_call", "toolCallId": "c1", "name": "run_command", "title": "ls -la",
+            "kind": "execute", "rawInput": { "CommandLine": "ls -la" }
+        }));
+        feed(
+            json!({ "sessionUpdate": "tool_call_update", "toolCallId": "c1", "status": "in_progress" }),
+        );
+        feed(json!({
+            "sessionUpdate": "tool_call_update", "toolCallId": "c1", "status": "completed",
+            "rawOutput": { "output": "total 8\nhello.py" }
+        }));
+        feed(
+            json!({ "sessionUpdate": "agent_message_chunk", "content": { "type": "text", "text": "It has " } }),
+        );
+        feed(
+            json!({ "sessionUpdate": "agent_message_chunk", "content": { "type": "text", "text": "one file." } }),
+        );
+        feed(json!({
+            "sessionUpdate": "tool_call", "toolCallId": "c2", "title": "File hello.py", "kind": "read",
+            "rawInput": { "Path": "/w/hello.py" }
+        }));
+        feed(json!({
+            "sessionUpdate": "tool_call_update", "toolCallId": "c2", "status": "failed",
+            "content": [{ "type": "content", "content": { "type": "text", "text": "no such file" } }]
+        }));
+
+        let kinds: Vec<_> = events.iter().map(|e| e.kind).collect();
+        assert_eq!(
+            kinds,
+            [
+                EventKind::TextDelta, // one merged reasoning event
+                EventKind::ToolCall,
+                EventKind::ToolResult,
+                EventKind::TextDelta, // one merged answer
+                EventKind::ToolCall,
+                EventKind::ToolResult,
+            ]
+        );
+        assert_eq!(
+            events[0].payload,
+            json!({ "text": "Let me look.", "thinking": true })
+        );
+        assert_eq!(events[1].payload["summary"], "ls -la");
+        assert_eq!(events[1].payload["args"]["CommandLine"], "ls -la");
+        assert_eq!(events[2].payload["tool"], "run_command");
+        assert_eq!(events[2].payload["output"], "total 8\nhello.py");
+        assert_eq!(events[3].payload, json!({ "text": "It has one file." }));
+        assert_eq!(events[4].payload["tool"], "File hello.py");
+        assert_eq!(
+            (
+                events[5].payload["ok"].clone(),
+                events[5].payload["output"].clone()
+            ),
+            (json!(false), json!("no such file"))
+        );
+    }
+
+    #[test]
+    fn long_tool_output_is_clipped() {
+        let big = "x".repeat(MAX_OUTPUT_CHARS + 500);
+        let out = tool_output(&json!({ "rawOutput": big }));
+        assert!(out.ends_with("[truncated]") && out.chars().count() < MAX_OUTPUT_CHARS + 20);
     }
 }

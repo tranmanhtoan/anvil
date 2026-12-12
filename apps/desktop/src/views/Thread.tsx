@@ -19,6 +19,14 @@ function EventRow({ e }: { e: SessionEvent }) {
       )
     case 'text_delta':
       if (p.compacted) return <p className="text-xs italic text-ink-3">{text(p.text)}</p>
+      if (p.thinking === true) {
+        return (
+          <details className="max-w-[78%] text-ink-3">
+            <summary className="cursor-pointer text-xs font-medium hover:text-ink-2">Reasoning</summary>
+            <div className="mt-1 whitespace-pre-wrap border-l border-line pl-3 text-[13px]">{text(p.text)}</div>
+          </details>
+        )
+      }
       if (p.final) {
         return (
           <div className="rise flex max-w-[78%] items-start gap-2.5 rounded-xl border border-ok/25 bg-ok-soft px-3.5 py-2.5 text-[14px] text-ink">
@@ -38,14 +46,20 @@ function EventRow({ e }: { e: SessionEvent }) {
           <span className="whitespace-pre-wrap">{text(p.text)}</span>
         </div>
       )
-    case 'tool_call':
+    case 'tool_call': {
+      // `summary` is the engine's own one-line description (a command, a file name); otherwise
+      // show the arguments, but not an empty `""` or `{}`.
+      const raw = p.args ?? p.path
+      const args = raw && JSON.stringify(raw) !== '{}' ? JSON.stringify(raw).slice(0, 160) : ''
+      const shown = typeof p.summary === 'string' && p.summary ? p.summary : args
       return (
         <div className="flex max-w-full items-center gap-2 text-[12.5px] text-ink-3">
           <Icon name="wrench" size={14} />
           <span className="mono font-semibold text-ink">{text(p.tool)}</span>
-          <span className="mono truncate">{JSON.stringify(p.args ?? p.path ?? '').slice(0, 160)}</span>
+          {shown && <span className="mono truncate">{shown}</span>}
         </div>
       )
+    }
     case 'tool_result':
       return (
         <details className="max-w-full text-[12.5px] text-ink-3">
@@ -54,7 +68,7 @@ function EventRow({ e }: { e: SessionEvent }) {
             <span className="mono">{text(p.tool)}</span> result
           </summary>
           <pre className="mono mt-1.5 max-h-60 overflow-auto whitespace-pre-wrap rounded-lg border border-line bg-surface px-3 py-2 text-[12px] leading-5 text-ink-2">
-            {text(p.output)}
+            {text(p.output) || '(no output)'}
           </pre>
         </details>
       )
