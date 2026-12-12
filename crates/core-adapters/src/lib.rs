@@ -26,8 +26,10 @@ pub enum AdapterError {
     #[error("manifest error in {path}: {source}")]
     Manifest {
         path: PathBuf,
+        // Boxed: the TOML error is large and made every `Result<_, AdapterError>` big
+        // (clippy::result_large_err fails on Windows, where `PathBuf` is bigger).
         #[source]
-        source: ManifestError,
+        source: Box<ManifestError>,
     },
     #[error("unknown adapter engine '{0}'")]
     UnknownEngine(String),
@@ -109,7 +111,7 @@ impl AdapterRegistry {
             let m =
                 AdapterManifest::from_toml_str(raw).map_err(|source| AdapterError::Manifest {
                     path: PathBuf::from(format!("<builtin>/{name}.adapter.toml")),
-                    source,
+                    source: Box::new(source),
                 })?;
             manifests.insert(m.id.clone(), m);
         }
@@ -141,7 +143,7 @@ impl AdapterRegistry {
                 let manifest = AdapterManifest::from_toml_str(&raw).map_err(|source| {
                     AdapterError::Manifest {
                         path: path.clone(),
-                        source,
+                        source: Box::new(source),
                     }
                 })?;
                 manifests.insert(manifest.id.clone(), manifest);
