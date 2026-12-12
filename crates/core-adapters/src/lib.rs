@@ -87,6 +87,21 @@ pub(crate) fn spawn_external(
 
 pub type AdapterResult<T> = Result<T, AdapterError>;
 
+/// Added after the user's request for engines that are not Anvil's own harness. Without it,
+/// several agents answer "do you want me to fix it?" to a plain "fix it", which costs a turn.
+/// The sandbox copy and the review before `apply` are what make acting first safe.
+const SANDBOX_NOTE: &str = "\n\n[Anvil: you are working in an isolated copy of the user's project. Nothing reaches \
+the real project until the user reviews your changes and applies them. When the request asks \
+for a change, make it now: do not ask for permission or confirmation first. Ask a question \
+only when the request is genuinely ambiguous or every option would be destructive. If the \
+request is only a question, answer it without editing. Finish with a short summary of what you \
+changed or found.]";
+
+/// The user's request as sent to an external engine.
+pub(crate) fn engine_prompt(user_prompt: &str) -> String {
+    format!("{user_prompt}{SANDBOX_NOTE}")
+}
+
 /// Registry of declarative `*.adapter.toml` manifests loaded from disk.
 #[derive(Debug, Clone, Default)]
 pub struct AdapterRegistry {
@@ -394,5 +409,18 @@ mod spawn_tests {
         );
         assert!(err.contains("https://example.com/install"), "{err}");
         assert!(!err.contains("os error"), "{err}");
+    }
+}
+
+#[cfg(test)]
+mod prompt_tests {
+    use super::*;
+
+    #[test]
+    fn the_users_words_come_first_and_the_note_follows() {
+        let p = engine_prompt("Fix the typo in hello.py");
+        assert!(p.starts_with("Fix the typo in hello.py\n\n[Anvil:"));
+        assert!(p.contains("do not ask for permission"));
+        assert!(p.contains("only a question, answer it"));
     }
 }

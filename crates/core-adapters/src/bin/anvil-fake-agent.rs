@@ -23,6 +23,13 @@ fn read() -> Option<Value> {
     }
 }
 
+/// Anvil appends a note after the user's words; tests script the fake agent with the words only.
+const NOTE_MARK: &str = "\n\n[Anvil:";
+
+fn user_words(raw: &str) -> String {
+    raw.split(NOTE_MARK).next().unwrap_or(raw).to_string()
+}
+
 fn chunk(text: &str) {
     out(
         json!({"jsonrpc":"2.0","method":"session/update","params":{"sessionId":"s1",
@@ -45,10 +52,9 @@ fn acp() {
             Some("initialize") => reply(json!({"protocolVersion":1,"agentCapabilities":{}})),
             Some("session/new") => reply(json!({"sessionId":"s1"})),
             Some("session/prompt") => {
-                let text = m["params"]["prompt"][0]["text"]
-                    .as_str()
-                    .unwrap_or("")
-                    .to_string();
+                let raw = m["params"]["prompt"][0]["text"].as_str().unwrap_or("");
+                let text = user_words(raw);
+                let has_note = raw.contains(NOTE_MARK);
                 if let Some(rest) = text.strip_prefix("write:") {
                     let (path, content) = rest.split_once(':').unwrap_or((rest, ""));
                     let r = ask(
@@ -64,6 +70,8 @@ fn acp() {
                     } else {
                         "write ok".into()
                     });
+                } else if text == "note?" {
+                    chunk(if has_note { "note:yes" } else { "note:no" });
                 } else if text == "perm" {
                     let r = ask(
                         101,
@@ -155,7 +163,9 @@ fn codex() {
             }
             Some("turn/start") => {
                 let p = &m["params"];
-                let text = p["input"][0]["text"].as_str().unwrap_or("").to_string();
+                let raw = p["input"][0]["text"].as_str().unwrap_or("");
+                let text = user_words(raw);
+                let has_note = raw.contains(NOTE_MARK);
                 reply(
                     json!({ "turn": { "id": "turn_1", "status": "inProgress", "items": [], "error": null } }),
                 );
@@ -192,6 +202,12 @@ fn codex() {
                     });
                     item("item/completed", done);
                     agent(format!("file:{d}"));
+                } else if text == "note?" {
+                    agent(if has_note {
+                        "note:yes".to_string()
+                    } else {
+                        "note:no".to_string()
+                    });
                 } else if text == "fail" {
                     status = json!({ "id": "turn_1", "status": "failed", "error": { "message": "boom" } });
                 } else {

@@ -125,7 +125,7 @@ impl EngineAdapter for NdjsonAdapter {
 
         let line = json!({
             "type": "user",
-            "message": { "role": "user", "content": [{ "type": "text", "text": input.prompt }] }
+            "message": { "role": "user", "content": [{ "type": "text", "text": crate::engine_prompt(&input.prompt) }] }
         });
         let mut stdin = sc.child.stdin.take().expect("piped stdin");
         stdin.write_all(format!("{line}\n").as_bytes()).await?;

@@ -350,7 +350,7 @@ impl EngineAdapter for AcpAdapter {
             rpc.call(
                 &mut h,
                 "session/prompt",
-                json!({ "sessionId": sid, "prompt": [{ "type": "text", "text": input.prompt }] }),
+                json!({ "sessionId": sid, "prompt": [{ "type": "text", "text": crate::engine_prompt(&input.prompt) }] }),
             )
             .await
         };

@@ -294,3 +294,18 @@ async fn codex_failed_turn_is_an_error() {
         .unwrap_err();
     assert!(err.to_string().contains("boom"), "{err}");
 }
+
+#[tokio::test]
+async fn external_engines_get_the_sandbox_note_after_the_users_words() {
+    let e = env(vec![]);
+    let out = acp(&e)
+        .run_turn(turn(&e, "note?", AutonomyTier::Medium))
+        .await
+        .unwrap();
+    assert_eq!(text(&out), "note:yes", "ACP");
+    let out = codex(&e)
+        .run_turn(turn(&e, "note?", AutonomyTier::Medium))
+        .await
+        .unwrap();
+    assert!(text(&out).contains("note:yes"), "Codex: {}", text(&out));
+}

@@ -216,7 +216,7 @@ impl EngineAdapter for CodexAdapter {
                 "turn/start",
                 json!({
                     "threadId": thread_id,
-                    "input": [{ "type": "text", "text": input.prompt }],
+                    "input": [{ "type": "text", "text": crate::engine_prompt(&input.prompt) }],
                     "cwd": cwd,
                     "approvalPolicy": "untrusted",
                     "sandboxPolicy": sandbox,
