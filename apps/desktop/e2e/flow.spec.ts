@@ -1,3 +1,4 @@
+import { existsSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { expect, test } from '@playwright/test'
 
@@ -70,6 +71,36 @@ test('sends a turn, shows the checkpoint, and rewinds to it', async ({ page }) =
   page.once('dialog', (d) => void d.accept())
   await page.getByRole('button', { name: 'Rewind here' }).click()
   await expect(page.getByText('rewind', { exact: true })).toBeVisible()
+})
+
+test('applies the agent’s changes to the project folder after showing which files', async ({ page }) => {
+  await page.goto('/')
+  await expect(page.getByTitle('stream open')).toBeVisible()
+  await page.getByRole('button', { name: 'New session' }).click()
+  await page.getByRole('button', { name: 'Create' }).click()
+  await expect(page.getByRole('button', { name: 'Apply to project' })).toBeVisible()
+
+  // Nothing to apply before the agent changed something.
+  await page.getByRole('button', { name: 'Apply to project' }).click()
+  await expect(page.getByRole('alert')).toContainText('Nothing to apply yet')
+  await page.getByRole('button', { name: 'Dismiss' }).click()
+
+  await page.getByPlaceholder(/What should the agent do/).fill('write:applied-by-e2e.txt:from the agent')
+  await page.getByRole('button', { name: 'Send' }).click()
+  await expect(page.getByText(/turn complete · 1 file/)).toBeVisible()
+  expect(existsSync(join(repo, 'applied-by-e2e.txt'))).toBe(false)
+
+  await page.getByRole('button', { name: 'Apply to project' }).click()
+  const dialog = page.getByRole('dialog', { name: 'Apply to project' })
+  await expect(dialog).toContainText('Copy 1 file(s)')
+  await expect(dialog).toContainText('applied-by-e2e.txt')
+  await dialog.getByRole('button', { name: 'Apply' }).click()
+
+  await expect(page.getByRole('status')).toContainText('Applied 1 file(s)')
+  expect(readFileSync(join(repo, 'applied-by-e2e.txt'), 'utf8')).toBe('from the agent')
+  // The session is closed afterwards.
+  await expect(page.getByPlaceholder(/This session was applied/)).toBeDisabled()
+  await expect(page.getByRole('button', { name: 'Apply to project' })).toBeDisabled()
 })
 
 test('forks a session from a checkpoint and carries the goal to the new agent', async ({ page }) => {

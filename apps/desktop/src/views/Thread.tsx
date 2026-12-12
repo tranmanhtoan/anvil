@@ -92,12 +92,15 @@ function EventRow({ e }: { e: SessionEvent }) {
 }
 
 export function Thread() {
-  const { sessions, events, selectedSessionId, setError, drafts } = useStore()
+  const { sessions, events, selectedSessionId, setError, drafts, projects } = useStore()
   const session = selectedSessionId ? sessions[selectedSessionId] : undefined
   const list = useMemo(() => (session ? events[session.id] ?? [] : []), [events, session])
   const [prompt, setPrompt] = useState('')
   const [sending, setSending] = useState(false)
   const [tab, setTab] = useState<'conversation' | 'changes' | 'terminal'>('conversation')
+  const [applyFiles, setApplyFiles] = useState<string[] | null>(null)
+  const [applying, setApplying] = useState(false)
+  const [applied, setApplied] = useState<{ files: string[]; root: string } | null>(null)
   const bottom = useRef<HTMLDivElement>(null)
 
   // A different session opens on its conversation, not on whatever tab the last one used.
@@ -105,6 +108,8 @@ export function Thread() {
   useEffect(() => {
     setTab('conversation')
     setSending(false)
+    setApplyFiles(null)
+    setApplied(null)
   }, [sessionId])
 
   const draft = session ? drafts[session.id] : undefined
@@ -146,6 +151,32 @@ export function Thread() {
     void sendPrompt(q)
   }
 
+  const project = projects.find((p) => p.id === session.project_id)
+
+  /** Step one: show exactly which files would be copied into the user's folder. */
+  const askApply = async () => {
+    try {
+      const { files } = await api.diff(session.id)
+      if (files.length === 0) return setError('Nothing to apply yet: the agent has not changed any file.')
+      setApplyFiles(files)
+    } catch (e) {
+      setError((e as Error).message)
+    }
+  }
+
+  const doApply = async () => {
+    setApplying(true)
+    try {
+      const r = await api.apply(session.id)
+      setApplyFiles(null)
+      setApplied({ files: r.files, root: project?.root_path ?? '' })
+    } catch (e) {
+      setError((e as Error).message)
+    } finally {
+      setApplying(false)
+    }
+  }
+
   const rewind = async (sha: string) => {
     if (!window.confirm(`Restore the sandbox to checkpoint ${shortSha(sha)}? Later changes stay recoverable.`)) return
     try {
@@ -165,9 +196,13 @@ export function Thread() {
             <Badge tone={sessionTone(session.status)}>{statusLabel(session.status)}</Badge>
             <Badge>{session.autonomy_tier.replace('_', ' ')}</Badge>
             {session.spent_usd > 0 && <span className="num text-xs text-ink-3">${session.spent_usd.toFixed(4)}</span>}
-            <span className="mono ml-auto max-w-[40%] truncate text-xs text-ink-3" title={session.worktree_path}>
+            <span className="mono ml-auto max-w-[32%] truncate text-xs text-ink-3" title={session.worktree_path}>
               {session.worktree_path}
             </span>
+            <Button tone="primary" icon="check" disabled={closed || session.status === 'running'} onClick={() => void askApply()}
+              title="Copy this session's changes into your project folder (uncommitted)">
+              Apply to project
+            </Button>
           </div>
           <div role="tablist" className="-mb-px flex gap-5">
             {(['conversation', 'changes', 'terminal'] as const).map((t) => (
@@ -187,6 +222,28 @@ export function Thread() {
           </div>
         </div>
       </header>
+
+      {applyFiles && (
+        <div role="dialog" aria-label="Apply to project" className="rise border-b border-line bg-accent-soft px-5 py-3 text-[13.5px]">
+          <p className="font-semibold">
+            Copy {applyFiles.length} file(s) into {project?.root_path ?? 'your project'}?
+          </p>
+          <p className="mono mt-1 max-h-24 overflow-auto text-[12.5px] text-ink-2">{applyFiles.join('\n')}</p>
+          <p className="mt-1 text-xs text-ink-3">They are copied uncommitted, so you can review them with git diff. This session is closed afterwards.</p>
+          <div className="mt-2.5 flex gap-2">
+            <Button tone="primary" icon="check" disabled={applying} onClick={() => void doApply()}>{applying ? 'Applying…' : 'Apply'}</Button>
+            <Button tone="quiet" disabled={applying} onClick={() => setApplyFiles(null)}>Cancel</Button>
+          </div>
+        </div>
+      )}
+      {applied && (
+        <div role="status" className="rise flex items-start gap-2.5 border-b border-ok/25 bg-ok-soft px-5 py-3 text-[13.5px]">
+          <Icon name="check" size={17} className="mt-0.5 text-ok" />
+          <span>
+            Applied {applied.files.length} file(s) to {applied.root}. They are not committed: review with <code>git diff</code>.
+          </span>
+        </div>
+      )}
 
       {tab === 'changes' && !closed && (
         <div className="flex-1 overflow-auto bg-canvas">

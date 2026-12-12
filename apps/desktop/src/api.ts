@@ -142,6 +142,7 @@ export const api = {
     call<{ session: Session; handoff: HandoffPacket }>(`/v1/sessions/${sessionId}/fork`, {
       body: { target_engine_id, goal, from_sha, dead_ends },
     }),
+  apply: (sessionId: string) => call<{ files: string[]; applied: boolean }>(`/v1/sessions/${sessionId}/apply`, { body: {} }),
   sendTurn: (sessionId: string, prompt: string) => call<unknown>(`/v1/sessions/${sessionId}/turn`, { body: { prompt } }),
   rewind: (sessionId: string, target_sha: string) => call<unknown>(`/v1/sessions/${sessionId}/rewind`, { body: { target_sha } }),
   specs: (project_id: string) => call<SpecsResponse>(`/v1/specs?project_id=${project_id}`),
