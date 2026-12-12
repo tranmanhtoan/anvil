@@ -621,6 +621,7 @@ async fn fork_session(
         serde_json::to_value(&handoff).unwrap_or(json!({})),
         Some(&forked_wt.initial_sha),
     )?;
+    state.emit(AgUiFrame::SessionCreated { session: child.clone() });
     state.emit(AgUiFrame::SessionEvent { event: ev });
 
     Ok((

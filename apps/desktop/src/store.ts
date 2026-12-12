@@ -58,6 +58,8 @@ interface UiState extends Data {
   selectedSessionId: string | null
   projectId: string | null
   error: string | null
+  /** Text to pre-fill in a session's prompt box (e.g. the handoff after a fork). */
+  drafts: Record<string, string>
   setView: (v: View) => void
   openSession: (id: string) => void
   setProject: (id: string) => void
@@ -75,6 +77,7 @@ export const useStore = create<UiState>((set, get) => ({
   selectedSessionId: null,
   projectId: null,
   error: null,
+  drafts: {},
   setView: (view) => set({ view }),
   openSession: (id) => {
     set({ selectedSessionId: id, view: 'thread' })

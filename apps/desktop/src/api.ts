@@ -43,6 +43,17 @@ export interface Approval {
   resolved_at: string | null
 }
 
+export interface HandoffPacket {
+  source_session_id: string
+  source_engine_id: string
+  goal: string
+  files: string[]
+  diff_summary: string
+  invariants: string[]
+  dead_ends: string[]
+  shadow_sha: string | null
+}
+
 export interface AdapterInfo { id: string; display_name: string; transport: string }
 
 export interface SpecTaskView {
@@ -115,6 +126,10 @@ export const api = {
   createSession: (project_id: string, engine_id: string, autonomy_tier: AutonomyTier) =>
     call<Session>('/v1/sessions', { body: { project_id, engine_id, autonomy_tier } }),
   diff: (sessionId: string) => call<{ files: string[]; diff: string }>(`/v1/sessions/${sessionId}/diff`),
+  fork: (sessionId: string, target_engine_id: string, goal: string, from_sha: string | null, dead_ends: string[] = []) =>
+    call<{ session: Session; handoff: HandoffPacket }>(`/v1/sessions/${sessionId}/fork`, {
+      body: { target_engine_id, goal, from_sha, dead_ends },
+    }),
   sendTurn: (sessionId: string, prompt: string) => call<unknown>(`/v1/sessions/${sessionId}/turn`, { body: { prompt } }),
   rewind: (sessionId: string, target_sha: string) => call<unknown>(`/v1/sessions/${sessionId}/rewind`, { body: { target_sha } }),
   specs: (project_id: string) => call<SpecsResponse>(`/v1/specs?project_id=${project_id}`),

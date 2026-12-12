@@ -3,6 +3,7 @@ import { type SessionEvent, api } from '../api'
 import { useStore } from '../store'
 import { Badge, Button, Empty, sessionTone, shortSha } from '../ui'
 import { DiffView } from './DiffView'
+import { Dock } from './Dock'
 
 const text = (v: unknown): string => (typeof v === 'string' ? v : v === undefined ? '' : JSON.stringify(v))
 
@@ -47,6 +48,12 @@ function EventRow({ e }: { e: SessionEvent }) {
         </div>
       )
     }
+    case 'handoff':
+      return (
+        <div className="rounded border border-violet-500/30 bg-violet-500/5 px-3 py-2 text-xs text-violet-200">
+          Handed over from {text(p.source_engine_id)}: {text(p.goal)}
+        </div>
+      )
     case 'error':
       return <div className="rounded border border-red-500/40 bg-red-500/10 px-3 py-2 text-red-300">{text(p.message)}</div>
     default:
@@ -55,13 +62,21 @@ function EventRow({ e }: { e: SessionEvent }) {
 }
 
 export function Thread() {
-  const { sessions, events, selectedSessionId, setError } = useStore()
+  const { sessions, events, selectedSessionId, setError, drafts } = useStore()
   const session = selectedSessionId ? sessions[selectedSessionId] : undefined
   const list = useMemo(() => (session ? events[session.id] ?? [] : []), [events, session])
   const [prompt, setPrompt] = useState('')
   const [sending, setSending] = useState(false)
   const [tab, setTab] = useState<'conversation' | 'changes'>('conversation')
   const bottom = useRef<HTMLDivElement>(null)
+
+  const draft = session ? drafts[session.id] : undefined
+  useEffect(() => {
+    if (session && draft !== undefined) {
+      setPrompt(draft)
+      useStore.setState((s) => ({ drafts: Object.fromEntries(Object.entries(s.drafts).filter(([k]) => k !== session.id)) }))
+    }
+  }, [session, draft])
 
   useEffect(() => {
     bottom.current?.scrollIntoView({ block: 'end' })
@@ -145,21 +160,7 @@ export function Thread() {
         <div ref={bottom} />
       </div>
 
-      {checkpoints.length > 0 && (
-        <div className="flex items-center gap-1 overflow-x-auto border-t border-slate-700/60 px-4 py-1.5 text-[11px] text-slate-500">
-          <span className="mr-1">checkpoints</span>
-          {checkpoints.map((c) => (
-            <button
-              key={c.seq}
-              title="Restore the sandbox to this checkpoint"
-              onClick={() => void rewind(c.shadow_sha!)}
-              className="rounded bg-slate-700/50 px-1.5 py-0.5 font-mono hover:bg-slate-600"
-            >
-              {shortSha(c.shadow_sha)}
-            </button>
-          ))}
-        </div>
-      )}
+      <Dock session={session} events={list} onRewind={(sha) => void rewind(sha)} />
 
       <form
         className="flex gap-2 border-t border-slate-700/60 p-3"

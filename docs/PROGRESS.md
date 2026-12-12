@@ -8,7 +8,7 @@
 ## Current Snapshot
 - **Last Updated:** 2026-12-11
 - **Repository:** `https://github.com/tranmanhtoan/anvil` (Private, branch `main`)
-- **Phase 1 MVP Progress:** **~88%** (M1–M3 done; M4 UI mostly done, dock + Tauri left)
+- **Phase 1 MVP Progress:** **~90%** (M1–M3 done; M4 UI done except PTY terminal and Tauri)
 - **Overall 100x Roadmap Progress:** **~8–10%**
 - **Verified Test Baseline:** `cargo test --workspace` → **115/115 passed, 0 failed, 0 warnings, `cargo clippy --workspace --all-targets` clean** (macOS, Rust 1.100.1)
 
@@ -20,12 +20,12 @@
 | **M1:** Daemon Spine, SQLite Store, Worktree Shadow-Git, Adapters & Mock | **DONE** | 100% | `core-protocol`, `core-store`, `core-worktree`, `core-adapters`, `daemon`, `cli`, `adapters/*.adapter.toml` |
 | **M2:** Host Broker, OS Sandbox, Kiro Spec DAG & 4 Live CLI Adapters | **IN PROGRESS** | 90% (M2.1–M2.4 done; Rovo runner left) | `core-broker` ✅, `core-sandbox` ✅, `core-spec` ✅, ACP/RPC/NDJSON runners ✅ |
 | **M3:** Built-In Rust Local Harness (Layer A) & Tree-sitter Context | **DONE (code)** | 100% (live-model validation pending) | `core-context` ✅, `local-harness` ✅ |
-| **M4:** Spec & Mission Control UI (React 19 Web + Tauri v2 Desktop) | **IN PROGRESS** | ~70% (web UI, diff viewer, E2E; dock, Tauri left) | `apps/desktop` |
+| **M4:** Spec & Mission Control UI (React 19 Web + Tauri v2 Desktop) | **IN PROGRESS** | ~85% (web UI, diff viewer, dock, fork, E2E; PTY, Tauri left) | `apps/desktop` |
 
 ---
 
 ## Exact Next Task to Pick Up
-1. **M4 remainder:** bottom dock (checkpoint slider, PTY, cost/KV meter), engine switcher and `/fork` in the thread, then the Tauri v2 wrapper.
+1. **M4 remainder:** escape-hatch PTY terminal (needs a daemon PTY endpoint; AGENTS.md rule 4: never used for control), KV-cache meter (needs token usage in events), then the Tauri v2 wrapper.
 2. **Validate `local` on a real model** (see M3.2 notes: the one live run did not finish), then **M4 Mission Control UI** (`apps/desktop`); or
 3. **M2.3b remainder:** Rovo `http_sse` runner once its API is documented (waiting on the user / Atlassian docs).
 3. Known M2.4 gap to close first if specs matter: upstream task changes are not merged into a dependent task's worktree (see notes).
@@ -34,8 +34,9 @@ M4 `apps/desktop` notes (React 19, Vite, Tailwind 4, Zustand, Vitest, Playwright
 - Run: start the daemon (`anvil health` auto-starts it), then `cd apps/desktop && pnpm install && pnpm dev` → http://localhost:5173. The Vite dev proxy forwards `/v1` to `ANVIL_DAEMON_URL` (default `http://127.0.0.1:7700`) and adds the bearer token from `<ANVIL_DATA_DIR | default data dir>/daemon.token`, so the browser needs no token and no CORS origin. Without the proxy, store a token in `localStorage['anvil.token']`.
 - `src/store.ts`: `applyFrame` is a pure reducer over AG-UI frames (unit-tested); `useStore` keeps projects, sessions, approvals, per-session events (deduped by `seq`) and reconnect handling (`EventSource` auto-reconnects; approvals and the open thread are refetched on reopen). Views: `Inbox` (oldest approval first; `j/k` move, `a` approve, `d` deny), `Specs` (wave columns, Run next wave / Run all waves, polls while a run is in flight and applies responses in request order), `Thread` (Conversation / Changes tabs; events, thinking collapsed, tool results collapsible, checkpoint chips that rewind after a confirm, Ctrl/Cmd+Enter to send), `Palette` (Ctrl/Cmd+K).
 - Diff viewer: `GET /v1/sessions/{id}/diff` (`SessionDiffResponse { files, diff }`, built from `export_patch`: changes against the user's HEAD, untracked files included, 409 once the session was applied). `src/diff.ts` parses it into files/hunks/lines (tested). Click a line, shift-click to extend within the hunk, write a comment; it is sent as the next turn: ``Review comment on `path`, lines a-b (checkpoint abc1234):`` + quoted lines + the comment. Comments are not stored separately; the agent gets them as a normal prompt. The diff refetches when the session gets new events.
+- Dock (`views/Dock.tsx`, `dock.ts`): time-machine slider over the session's checkpoints (start + end of each turn), "Rewind here" (confirm), "Fork…" (pick engine and goal; calls `POST /v1/sessions/{id}/fork` from the selected checkpoint, then pre-fills the new session's prompt box with the handoff text because the daemon stores the `HandoffPacket` but does not send it to the new agent), cost meter (spend, budget bar, turn count). Fork now emits `SESSION_CREATED`. Engine switching = fork onto another engine.
 - Daemon changes made for the UI: new AG-UI frame `SESSION_CREATED` (before this the UI only learned about new sessions on reload); `AppState::new` now makes `--data-dir` absolute (a relative one broke shadow-git with "must be run in a work tree"; found by the E2E run).
-- Tests: `pnpm test` (Vitest, 13), `pnpm e2e` (builds `anvild`, then Playwright on isolated ports: daemon 7790, scripted OpenAI-style model server 7791, Vite 5190, data in `apps/desktop/.e2e/`). The E2E runs the `local` engine through the real daemon against the scripted model: low tier write → Inbox badge → palette → `a` → turn finishes. CI has a `ui` job running typecheck, test, build and e2e on Linux.
+- Tests: `pnpm test` (Vitest, 16), `pnpm e2e` (builds `anvild`, then Playwright on isolated ports: daemon 7790, scripted OpenAI-style model server 7791, Vite 5190, data in `apps/desktop/.e2e/`). The E2E runs the `local` engine through the real daemon against the scripted model: low tier write → Inbox badge → palette → `a` → turn finishes. CI has a `ui` job running typecheck, test, build and e2e on Linux.
 - Not done: dock slider/PTY/cost meter, engine switcher and `/handoff`/`/fork` in the thread, Tauri wrapper, a token prompt for non-proxy use, accessibility pass, visual design review. `cargo fmt --all -- --check` (part of CI `test`) already fails on ~390 hunks across the Rust code; nothing was reformatted.
 
 M3.2 `local-harness` notes (crate `anvil-local-harness`, engine `local`, wired in `anvild` for `transport = "builtin_local"`):
@@ -103,6 +104,7 @@ M2.1 notes for the next agent:
 
 ---
 ## Verified Milestone Log
+- **M4 dock + fork (2026-12-11):** time-machine slider, cost meter, fork to another engine with handoff prefill; 16 Vitest + 4 Playwright, 115 Rust tests green.
 - **M4 diff viewer (2026-12-11):** `GET /v1/sessions/{id}/diff`, `DiffView` with inline comment routing, diff parser tests; 13 Vitest + 3 Playwright tests, 115 Rust tests green.
 - **M4 web UI slice (2026-12-11):** `apps/desktop` (Inbox, Spec waves, Thread, palette), `SESSION_CREATED` frame, absolute `--data-dir`; 8 Vitest + 3 Playwright tests green (E2E exercises the `local` engine through `anvild` against a scripted model server).
 - **M3.2 `local-harness` (2026-12-11):** new crate `anvil-local-harness` (Hashline, KV-stable prompt, OpenAI + Anthropic streaming wires, repair, nudge loop, broker/sandbox-gated tools) wired into `anvild`; +28 tests (115 total, 1 ignored live test). Verified against a scripted SSE server only; a live Ollama run did not complete (see notes).

@@ -50,11 +50,30 @@ test('sends a turn, shows the checkpoint, and rewinds to it', async ({ page }) =
   await expect(bubble).toContainText('> +hi')
   await expect(bubble).toContainText('greet the user by name')
 
-  const checkpoint = page.getByTitle('Restore the sandbox to this checkpoint').first()
-  await expect(checkpoint).toBeVisible()
+  // Drag the time-machine slider back to the start and rewind there.
+  const slider = page.getByLabel('Checkpoint')
+  await slider.fill('0')
+  await expect(page.getByTestId('checkpoint-label')).toContainText('start')
   page.once('dialog', (d) => void d.accept())
-  await checkpoint.click()
+  await page.getByRole('button', { name: 'Rewind here' }).click()
   await expect(page.getByText('rewind', { exact: true })).toBeVisible()
+})
+
+test('forks a session from a checkpoint and carries the goal to the new agent', async ({ page }) => {
+  await page.goto('/')
+  await expect(page.getByTitle('stream open')).toBeVisible()
+  await page.getByRole('button', { name: 'New session' }).click()
+  await page.getByRole('button', { name: 'Create' }).click()
+  await page.getByPlaceholder(/What should the agent do/).fill('write:f.txt:x')
+  await page.getByRole('button', { name: 'Send' }).click()
+  await expect(page.getByTestId('checkpoint-label')).toContainText('after turn 1')
+
+  await page.getByRole('button', { name: 'Fork…' }).click()
+  await page.getByLabel('goal for the new agent').fill('finish the job')
+  await page.getByRole('button', { name: 'Create fork' }).click()
+
+  await expect(page.getByText('Handed over from mock: finish the job')).toBeVisible()
+  await expect(page.getByPlaceholder(/What should the agent do/)).toHaveValue(/handed over from mock\. Goal: finish the job[\s\S]*f\.txt/)
 })
 
 test('approves a gated tool call from the Inbox with the keyboard', async ({ page }) => {
