@@ -33,17 +33,27 @@ struct Step {
 
 impl Step {
     fn say(text: &str) -> Self {
-        Self { text: text.into(), ..Default::default() }
+        Self {
+            text: text.into(),
+            ..Default::default()
+        }
     }
     fn call(name: &str, args: Value) -> Self {
-        Self { calls: vec![(name.into(), args)], ..Default::default() }
+        Self {
+            calls: vec![(name.into(), args)],
+            ..Default::default()
+        }
     }
     fn with_text(mut self, text: &str) -> Self {
         self.text = text.into();
         self
     }
     fn raw(name: &str, raw: &str) -> Self {
-        Self { calls: vec![(name.into(), Value::Null)], raw_args: Some(raw.into()), ..Default::default() }
+        Self {
+            calls: vec![(name.into(), Value::Null)],
+            raw_args: Some(raw.into()),
+            ..Default::default()
+        }
     }
 }
 
@@ -54,12 +64,18 @@ struct Mock {
 }
 
 fn halves(s: &str) -> (String, String) {
-    let mid = s.char_indices().nth(s.chars().count() / 2).map_or(s.len(), |(i, _)| i);
+    let mid = s
+        .char_indices()
+        .nth(s.chars().count() / 2)
+        .map_or(s.len(), |(i, _)| i);
     (s[..mid].to_string(), s[mid..].to_string())
 }
 
 fn sse(events: &[(&str, Value)]) -> String {
-    events.iter().map(|(name, v)| format!("event: {name}\ndata: {v}\n\n")).collect()
+    events
+        .iter()
+        .map(|(name, v)| format!("event: {name}\ndata: {v}\n\n"))
+        .collect()
 }
 
 fn render(step: &Step, n: usize, wire: WireKind) -> String {
@@ -100,7 +116,10 @@ fn render(step: &Step, n: usize, wire: WireKind) -> String {
                 }
                 idx += 1;
             }
-            ev.push(("message_delta", json!({"type":"message_delta","usage":{"output_tokens":5}})));
+            ev.push((
+                "message_delta",
+                json!({"type":"message_delta","usage":{"output_tokens":5}}),
+            ));
             ev.push(("message_stop", json!({"type":"message_stop"})));
             sse(&ev)
         }
@@ -114,11 +133,15 @@ async fn serve(m: Arc<Mock>, wire: WireKind, body: Value) -> Response {
         reqs.len()
     };
     let Some(step) = m.script.lock().unwrap().pop_front() else {
-        return Response::builder().status(StatusCode::INTERNAL_SERVER_ERROR).body(Body::from("script exhausted")).unwrap();
+        return Response::builder()
+            .status(StatusCode::INTERNAL_SERVER_ERROR)
+            .body(Body::from("script exhausted"))
+            .unwrap();
     };
     let bytes = render(&step, n, wire).into_bytes();
     // Small chunks so SSE events straddle network reads.
-    let chunks: Vec<Result<Vec<u8>, Infallible>> = bytes.chunks(13).map(|c| Ok(c.to_vec())).collect();
+    let chunks: Vec<Result<Vec<u8>, Infallible>> =
+        bytes.chunks(13).map(|c| Ok(c.to_vec())).collect();
     Response::builder()
         .header("content-type", "text/event-stream")
         .body(Body::from_stream(futures_util::stream::iter(chunks)))
@@ -135,10 +158,21 @@ struct Rig {
 }
 
 async fn rig(wire: WireKind, script: Vec<Step>) -> Rig {
-    let mock = Arc::new(Mock { script: Mutex::new(script.into()), ..Default::default() });
+    let mock = Arc::new(Mock {
+        script: Mutex::new(script.into()),
+        ..Default::default()
+    });
     let app = Router::new()
-        .route("/v1/chat/completions", post(|State(m): State<Arc<Mock>>, Json(b): Json<Value>| serve(m, WireKind::OpenAi, b)))
-        .route("/v1/messages", post(|State(m): State<Arc<Mock>>, Json(b): Json<Value>| serve(m, WireKind::Anthropic, b)))
+        .route(
+            "/v1/chat/completions",
+            post(|State(m): State<Arc<Mock>>, Json(b): Json<Value>| serve(m, WireKind::OpenAi, b)),
+        )
+        .route(
+            "/v1/messages",
+            post(|State(m): State<Arc<Mock>>, Json(b): Json<Value>| {
+                serve(m, WireKind::Anthropic, b)
+            }),
+        )
         .with_state(mock.clone());
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
     let base = format!("http://{}", listener.local_addr().unwrap());
@@ -148,21 +182,52 @@ async fn rig(wire: WireKind, script: Vec<Step>) -> Rig {
     let project = store.create_project("p", "/tmp/p", "main").unwrap();
     let work = tempfile::tempdir().unwrap();
     let session = store
-        .create_session(&project.id, None, "local", "wt", &work.path().to_string_lossy(), AutonomyTier::Medium, None)
+        .create_session(
+            &project.id,
+            None,
+            "local",
+            "wt",
+            &work.path().to_string_lossy(),
+            AutonomyTier::Medium,
+            None,
+        )
         .unwrap();
     let (tx, _) = broadcast::channel(16);
-    let broker = Arc::new(Broker::new(store.clone(), tx, HookBus::default(), TurnRateLimiter::per_minute(1000)));
+    let broker = Arc::new(Broker::new(
+        store.clone(),
+        tx,
+        HookBus::default(),
+        TurnRateLimiter::per_minute(1000),
+    ));
     let cfg = LocalConfig {
-        base_url: if wire == WireKind::OpenAi { format!("{base}/v1") } else { base },
+        base_url: if wire == WireKind::OpenAi {
+            format!("{base}/v1")
+        } else {
+            base
+        },
         model: Some("test-model".into()),
         wire,
-        limits: AgentLimits { max_steps: 10, max_nudges: 2 },
+        limits: AgentLimits {
+            max_steps: 10,
+            max_nudges: 2,
+        },
         idle_timeout: Duration::from_secs(5),
         ..Default::default()
     };
     std::fs::create_dir_all(work.path().join("src")).unwrap();
-    std::fs::write(work.path().join("src/lib.rs"), "fn old_name() {}\nfn keep() {}\n").unwrap();
-    Rig { mock, adapter: Arc::new(LocalAdapter::new(broker.clone(), cfg)), broker, store, session_id: session.id, work }
+    std::fs::write(
+        work.path().join("src/lib.rs"),
+        "fn old_name() {}\nfn keep() {}\n",
+    )
+    .unwrap();
+    Rig {
+        mock,
+        adapter: Arc::new(LocalAdapter::new(broker.clone(), cfg)),
+        broker,
+        store,
+        session_id: session.id,
+        work,
+    }
 }
 
 impl Rig {
@@ -189,13 +254,22 @@ fn tool_results(out: &TurnOutput) -> Vec<(String, bool, String)> {
     out.events
         .iter()
         .filter(|e| e.kind == EventKind::ToolResult)
-        .map(|e| (e.payload["tool"].as_str().unwrap().into(), e.payload["ok"].as_bool().unwrap(), e.payload["output"].as_str().unwrap().into()))
+        .map(|e| {
+            (
+                e.payload["tool"].as_str().unwrap().into(),
+                e.payload["ok"].as_bool().unwrap(),
+                e.payload["output"].as_str().unwrap().into(),
+            )
+        })
         .collect()
 }
 
 fn edit_step(old_line: &str, new: &str) -> Step {
     let a = format!("1#{}", line_hash(old_line));
-    Step::call("hashline_edit", json!({"path":"src/lib.rs","edits":[{"start_anchor":a,"end_anchor":a,"new_content":new}]}))
+    Step::call(
+        "hashline_edit",
+        json!({"path":"src/lib.rs","edits":[{"start_anchor":a,"end_anchor":a,"new_content":new}]}),
+    )
 }
 
 fn five_step_script() -> Vec<Step> {
@@ -214,16 +288,47 @@ async fn read_edit_finish_modifies_the_worktree_and_keeps_the_prefix_byte_identi
         let r = rig(wire, five_step_script()).await;
         let out = r.run(AutonomyTier::Medium).await;
 
-        assert_eq!(r.read("src/lib.rs"), "fn new_name() {}\nfn keep() {}\n", "{wire:?}");
+        assert_eq!(
+            r.read("src/lib.rs"),
+            "fn new_name() {}\nfn keep() {}\n",
+            "{wire:?}"
+        );
         let results = tool_results(&out);
-        assert_eq!(results.iter().map(|r| r.0.as_str()).collect::<Vec<_>>(), ["search_files", "read_file", "hashline_edit", "run_command", "finish_task"]);
+        assert_eq!(
+            results.iter().map(|r| r.0.as_str()).collect::<Vec<_>>(),
+            [
+                "search_files",
+                "read_file",
+                "hashline_edit",
+                "run_command",
+                "finish_task"
+            ]
+        );
         assert!(results.iter().all(|r| r.1), "{results:?}");
         assert!(results[0].2.contains("src/lib.rs:1: fn old_name() {}"));
-        assert!(results[1].2.contains(&format!("1#{}| fn old_name() {{}}", line_hash("fn old_name() {}"))));
+        assert!(results[1].2.contains(&format!(
+            "1#{}| fn old_name() {{}}",
+            line_hash("fn old_name() {}")
+        )));
         assert!(results[3].2.contains("checked") && results[3].2.contains("exit code 0"));
-        assert_eq!((out.usage.input_tokens, out.usage.output_tokens, out.usage.cached_tokens), (50, 25, 20), "{wire:?}");
+        assert_eq!(
+            (
+                out.usage.input_tokens,
+                out.usage.output_tokens,
+                out.usage.cached_tokens
+            ),
+            (50, 25, 20),
+            "{wire:?}"
+        );
         let last = out.events.last().unwrap();
-        assert_eq!((last.kind, last.payload["final"].as_bool(), last.payload["text"].as_str()), (EventKind::TextDelta, Some(true), Some("renamed")));
+        assert_eq!(
+            (
+                last.kind,
+                last.payload["final"].as_bool(),
+                last.payload["text"].as_str()
+            ),
+            (EventKind::TextDelta, Some(true), Some("renamed"))
+        );
 
         // Turns 1..5: same system prompt, same sorted tool JSON, history only appended to.
         let reqs = r.requests();
@@ -233,25 +338,58 @@ async fn read_edit_finish_modifies_the_worktree_and_keeps_the_prefix_byte_identi
             WireKind::Anthropic => q["system"].clone(),
         };
         let system = system_of(&reqs[0]).to_string();
-        assert!(system.contains("src/lib.rs") && system.contains("Repository map"), "{system}");
+        assert!(
+            system.contains("src/lib.rs") && system.contains("Repository map"),
+            "{system}"
+        );
         for (i, q) in reqs.iter().enumerate() {
-            assert_eq!(system_of(q).to_string(), system, "system differs at request {i}");
-            assert_eq!(q["tools"].to_string(), reqs[0]["tools"].to_string(), "tools differ at request {i}");
+            assert_eq!(
+                system_of(q).to_string(),
+                system,
+                "system differs at request {i}"
+            );
+            assert_eq!(
+                q["tools"].to_string(),
+                reqs[0]["tools"].to_string(),
+                "tools differ at request {i}"
+            );
             if i > 0 {
-                let (prev, cur) = (reqs[i - 1]["messages"].as_array().unwrap(), q["messages"].as_array().unwrap());
+                let (prev, cur) = (
+                    reqs[i - 1]["messages"].as_array().unwrap(),
+                    q["messages"].as_array().unwrap(),
+                );
                 assert!(cur.len() > prev.len());
-                assert_eq!(cur[..prev.len()], prev[..], "history rewritten at request {i}");
+                assert_eq!(
+                    cur[..prev.len()],
+                    prev[..],
+                    "history rewritten at request {i}"
+                );
             }
         }
         let names: Vec<_> = match wire {
-            WireKind::OpenAi => reqs[0]["tools"].as_array().unwrap().iter().map(|t| t["function"]["name"].as_str().unwrap().to_string()).collect(),
-            WireKind::Anthropic => reqs[0]["tools"].as_array().unwrap().iter().map(|t| t["name"].as_str().unwrap().to_string()).collect(),
+            WireKind::OpenAi => reqs[0]["tools"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .map(|t| t["function"]["name"].as_str().unwrap().to_string())
+                .collect(),
+            WireKind::Anthropic => reqs[0]["tools"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .map(|t| t["name"].as_str().unwrap().to_string())
+                .collect(),
         };
         let mut sorted = names.clone();
         sorted.sort();
         assert_eq!(names, sorted);
         // Volatile state sits in the tail user message, not the prefix.
-        let first_user = reqs[0]["messages"].as_array().unwrap().iter().find(|m| m["role"] == "user").unwrap();
+        let first_user = reqs[0]["messages"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|m| m["role"] == "user")
+            .unwrap();
         assert!(first_user.to_string().contains("git status --short"));
         assert!(!system.contains("git status --short"));
     }
@@ -271,7 +409,10 @@ async fn stale_anchor_is_rejected_without_touching_the_file_and_returns_fresh_li
     assert_eq!(r.read("src/lib.rs"), "fn old_name() {}\nfn keep() {}\n");
     let (tool, ok, text) = &tool_results(&out)[0];
     assert_eq!((tool.as_str(), *ok), ("hashline_edit", false));
-    assert!(text.contains("stale anchor") && text.contains(&format!("1#{actual}| fn old_name() {{}}")), "{text}");
+    assert!(
+        text.contains("stale anchor") && text.contains(&format!("1#{actual}| fn old_name() {{}}")),
+        "{text}"
+    );
     // The model sees the same message in its next request.
     let second = r.requests()[1].to_string();
     assert!(second.contains("stale anchor"));
@@ -279,24 +420,44 @@ async fn stale_anchor_is_rejected_without_touching_the_file_and_returns_fresh_li
 
 #[tokio::test]
 async fn prose_stall_triggers_a_nudge_and_the_retry_succeeds() {
-    let r = rig(WireKind::OpenAi, vec![
-        Step::say("I will now rename the function."),
-        Step::call("write_file", json!({"path":"notes.txt","content":"done"})),
-        Step::call("finish_task", json!({"summary":"ok"})),
-    ])
+    let r = rig(
+        WireKind::OpenAi,
+        vec![
+            Step::say("I will now rename the function."),
+            Step::call("write_file", json!({"path":"notes.txt","content":"done"})),
+            Step::call("finish_task", json!({"summary":"ok"})),
+        ],
+    )
     .await;
     let out = r.run(AutonomyTier::Medium).await;
     assert_eq!(r.read("notes.txt"), "done");
     let second = &r.requests()[1]["messages"];
     let last = second.as_array().unwrap().last().unwrap();
     assert_eq!(last["role"], "user");
-    assert!(last["content"].as_str().unwrap().contains("without calling a tool"));
-    assert!(out.events.iter().all(|e| e.payload["stalled"].as_bool() != Some(true)));
+    assert!(
+        last["content"]
+            .as_str()
+            .unwrap()
+            .contains("without calling a tool")
+    );
+    assert!(
+        out.events
+            .iter()
+            .all(|e| e.payload["stalled"].as_bool() != Some(true))
+    );
 }
 
 #[tokio::test]
 async fn stall_is_accepted_after_two_nudges() {
-    let r = rig(WireKind::OpenAi, vec![Step::say("plan 1"), Step::say("plan 2"), Step::say("plan 3")]).await;
+    let r = rig(
+        WireKind::OpenAi,
+        vec![
+            Step::say("plan 1"),
+            Step::say("plan 2"),
+            Step::say("plan 3"),
+        ],
+    )
+    .await;
     let out = r.run(AutonomyTier::Medium).await;
     assert_eq!(r.requests().len(), 3);
     let last = out.events.last().unwrap();
@@ -306,16 +467,38 @@ async fn stall_is_accepted_after_two_nudges() {
 
 #[tokio::test]
 async fn think_blocks_survive_tool_turns_and_are_reported_separately() {
-    let r = rig(WireKind::OpenAi, vec![
-        Step::call("read_file", json!({"path":"src/lib.rs"})).with_text("<think>plan the edit</think>Reading the file."),
-        Step::call("finish_task", json!({"summary":"x"})),
-    ])
+    let r = rig(
+        WireKind::OpenAi,
+        vec![
+            Step::call("read_file", json!({"path":"src/lib.rs"}))
+                .with_text("<think>plan the edit</think>Reading the file."),
+            Step::call("finish_task", json!({"summary":"x"})),
+        ],
+    )
     .await;
     let out = r.run(AutonomyTier::Medium).await;
-    let assistant = r.requests()[1]["messages"].as_array().unwrap().iter().find(|m| m["role"] == "assistant").unwrap().clone();
-    assert!(assistant["content"].as_str().unwrap().contains("<think>plan the edit</think>"), "{assistant}");
+    let assistant = r.requests()[1]["messages"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|m| m["role"] == "assistant")
+        .unwrap()
+        .clone();
+    assert!(
+        assistant["content"]
+            .as_str()
+            .unwrap()
+            .contains("<think>plan the edit</think>"),
+        "{assistant}"
+    );
     let first = &out.events[0];
-    assert_eq!((first.payload["text"].as_str(), first.payload["thinking"].as_str()), (Some("Reading the file."), Some("plan the edit")));
+    assert_eq!(
+        (
+            first.payload["text"].as_str(),
+            first.payload["thinking"].as_str()
+        ),
+        (Some("Reading the file."), Some("plan the edit"))
+    );
 }
 
 #[tokio::test]
@@ -337,36 +520,65 @@ async fn malformed_tool_json_and_text_style_tool_calls_are_repaired() {
 
 #[tokio::test]
 async fn bad_arguments_and_unknown_tools_become_tool_errors_not_crashes() {
-    let r = rig(WireKind::OpenAi, vec![
-        Step::raw("read_file", "{\"path\": "),
-        Step::call("teleport", json!({})),
-        Step::call("write_file", json!({"path":"../escape.txt","content":"x"})),
-        Step::call("finish_task", json!({"summary":"x"})),
-    ])
+    let r = rig(
+        WireKind::OpenAi,
+        vec![
+            Step::raw("read_file", "{\"path\": "),
+            Step::call("teleport", json!({})),
+            Step::call("write_file", json!({"path":"../escape.txt","content":"x"})),
+            Step::call("finish_task", json!({"summary":"x"})),
+        ],
+    )
     .await;
     let out = r.run(AutonomyTier::Medium).await;
     let results = tool_results(&out);
     assert!(!results[0].1 && results[0].2.contains("not valid JSON"));
     assert!(!results[1].1 && results[1].2.contains("unknown tool 'teleport'"));
-    assert!(!results[2].1 && results[2].2.contains("outside worktree"), "{}", results[2].2);
+    assert!(
+        !results[2].1 && results[2].2.contains("outside worktree"),
+        "{}",
+        results[2].2
+    );
     assert!(!r.work.path().parent().unwrap().join("escape.txt").exists());
 }
 
 #[tokio::test]
 async fn read_only_tier_denies_edits_and_low_tier_waits_for_approval() {
     // read_only: the edit never reaches the disk.
-    let r = rig(WireKind::OpenAi, vec![edit_step("fn old_name() {}", "fn new_name() {}"), Step::call("finish_task", json!({"summary":"x"}))]).await;
+    let r = rig(
+        WireKind::OpenAi,
+        vec![
+            edit_step("fn old_name() {}", "fn new_name() {}"),
+            Step::call("finish_task", json!({"summary":"x"})),
+        ],
+    )
+    .await;
     let out = r.run(AutonomyTier::ReadOnly).await;
     let (_, ok, text) = &tool_results(&out)[0];
-    assert!(!ok && text.starts_with("Denied: autonomy tier 'read_only'"), "{text}");
+    assert!(
+        !ok && text.starts_with("Denied: autonomy tier 'read_only'"),
+        "{text}"
+    );
     assert_eq!(r.read("src/lib.rs"), "fn old_name() {}\nfn keep() {}\n");
 
     // low: the write suspends until a human approves it.
-    let r = rig(WireKind::OpenAi, vec![edit_step("fn old_name() {}", "fn new_name() {}"), Step::call("finish_task", json!({"summary":"x"}))]).await;
+    let r = rig(
+        WireKind::OpenAi,
+        vec![
+            edit_step("fn old_name() {}", "fn new_name() {}"),
+            Step::call("finish_task", json!({"summary":"x"})),
+        ],
+    )
+    .await;
     let (adapter, input) = (r.adapter.clone(), r.input(AutonomyTier::Low));
     let turn = tokio::spawn(async move { adapter.run_turn(input).await.unwrap() });
     let id = loop {
-        if let Some(a) = r.store.list_approvals(Some(ApprovalStatus::Pending)).unwrap().first() {
+        if let Some(a) = r
+            .store
+            .list_approvals(Some(ApprovalStatus::Pending))
+            .unwrap()
+            .first()
+        {
             break a.id.clone();
         }
         tokio::time::sleep(Duration::from_millis(10)).await;
@@ -381,7 +593,15 @@ async fn read_only_tier_denies_edits_and_low_tier_waits_for_approval() {
 #[tokio::test]
 async fn server_errors_fail_the_turn_with_a_readable_message() {
     let r = rig(WireKind::OpenAi, vec![]).await;
-    let err = r.adapter.run_turn(r.input(AutonomyTier::Medium)).await.unwrap_err().to_string();
-    assert!(err.contains("500") && err.contains("script exhausted"), "{err}");
+    let err = r
+        .adapter
+        .run_turn(r.input(AutonomyTier::Medium))
+        .await
+        .unwrap_err()
+        .to_string();
+    assert!(
+        err.contains("500") && err.contains("script exhausted"),
+        "{err}"
+    );
     let _: &Path = r.work.path();
 }

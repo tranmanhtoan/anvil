@@ -14,7 +14,10 @@ pub struct TrimOptions {
 
 impl Default for TrimOptions {
     fn default() -> Self {
-        Self { max_lines: 200, max_line_chars: 400 }
+        Self {
+            max_lines: 200,
+            max_line_chars: 400,
+        }
     }
 }
 
@@ -79,7 +82,10 @@ pub fn trim_output(raw: &str, opts: &TrimOptions) -> Trimmed {
     let mut last: Option<String> = None;
     let flush = |kept: &mut Vec<String>, repeats: &mut usize| {
         if *repeats > 0 {
-            kept.push(format!("  [previous line repeated {} more times]", *repeats));
+            kept.push(format!(
+                "  [previous line repeated {} more times]",
+                *repeats
+            ));
             *repeats = 0;
         }
     };
@@ -118,9 +124,16 @@ pub fn trim_output(raw: &str, opts: &TrimOptions) -> Trimmed {
         kept.extend(tail_lines);
     }
     if dropped_frames > 0 {
-        kept.push(format!("[trimmed: {dropped_frames} repeated stack-frame lines dropped]"));
+        kept.push(format!(
+            "[trimmed: {dropped_frames} repeated stack-frame lines dropped]"
+        ));
     }
-    Trimmed { text: kept.join("\n"), original_lines, dropped_frames, omitted_lines }
+    Trimmed {
+        text: kept.join("\n"),
+        original_lines,
+        dropped_frames,
+        omitted_lines,
+    }
 }
 
 #[cfg(test)]
@@ -144,13 +157,22 @@ mod tests {
         assert_eq!(t.dropped_frames, 2);
         assert_eq!(t.text.matches("app::run").count(), 1);
         assert!(t.text.contains("app::other") && t.text.contains("src/other.rs:7"));
-        assert!(t.text.ends_with("[trimmed: 2 repeated stack-frame lines dropped]"));
+        assert!(
+            t.text
+                .ends_with("[trimmed: 2 repeated stack-frame lines dropped]")
+        );
     }
 
     #[test]
     fn long_output_keeps_head_and_tail() {
         let raw: String = (1..=1000).map(|i| format!("line {i}\n")).collect();
-        let t = trim_output(&raw, &TrimOptions { max_lines: 30, max_line_chars: 400 });
+        let t = trim_output(
+            &raw,
+            &TrimOptions {
+                max_lines: 30,
+                max_line_chars: 400,
+            },
+        );
         let lines: Vec<_> = t.text.lines().collect();
         assert_eq!(lines.len(), 30);
         assert_eq!(lines[0], "line 1");
@@ -163,7 +185,13 @@ mod tests {
     #[test]
     fn huge_single_line_is_clipped() {
         let raw = "x".repeat(10_000);
-        let t = trim_output(&raw, &TrimOptions { max_lines: 10, max_line_chars: 50 });
+        let t = trim_output(
+            &raw,
+            &TrimOptions {
+                max_lines: 10,
+                max_line_chars: 50,
+            },
+        );
         assert_eq!(t.text, format!("{}... [+9950 chars]", "x".repeat(50)));
     }
 

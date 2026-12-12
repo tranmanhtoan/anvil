@@ -17,7 +17,10 @@ pub fn waves(tasks: &[SpecTask]) -> Result<Vec<Vec<String>>, SpecError> {
     for t in tasks {
         for dep in &t.depends_on {
             if !known.contains(dep.as_str()) {
-                return Err(SpecError::UnknownDependency { task: t.key.clone(), dep: dep.clone() });
+                return Err(SpecError::UnknownDependency {
+                    task: t.key.clone(),
+                    dep: dep.clone(),
+                });
             }
         }
     }
@@ -29,7 +32,9 @@ pub fn waves(tasks: &[SpecTask]) -> Result<Vec<Vec<String>>, SpecError> {
             .into_iter()
             .partition(|t| t.depends_on.iter().all(|d| placed.contains(d.as_str())));
         if ready.is_empty() {
-            return Err(SpecError::Cycle(blocked.iter().map(|t| t.key.clone()).collect()));
+            return Err(SpecError::Cycle(
+                blocked.iter().map(|t| t.key.clone()).collect(),
+            ));
         }
         placed.extend(ready.iter().map(|t| t.key.as_str()));
         out.push(ready.iter().map(|t| t.key.clone()).collect());
@@ -62,7 +67,12 @@ mod tests {
 
     #[test]
     fn diamond_layers_into_three_waves() {
-        let tasks = [t("a", &[]), t("b", &["a"]), t("c", &["a"]), t("d", &["b", "c"])];
+        let tasks = [
+            t("a", &[]),
+            t("b", &["a"]),
+            t("c", &["a"]),
+            t("d", &["b", "c"]),
+        ];
         let w = waves(&tasks).unwrap();
         assert_eq!(w, vec![vec!["a"], vec!["b", "c"], vec!["d"]]);
     }
@@ -82,15 +92,30 @@ mod tests {
             waves(&[t("a", &["zz"])]).unwrap_err(),
             SpecError::UnknownDependency { .. }
         ));
-        assert!(matches!(waves(&[t("a", &[]), t("a", &[])]).unwrap_err(), SpecError::DuplicateTask(_)));
+        assert!(matches!(
+            waves(&[t("a", &[]), t("a", &[])]).unwrap_err(),
+            SpecError::DuplicateTask(_)
+        ));
     }
 
     #[test]
     fn ready_waits_for_all_dependencies() {
         let tasks = [t("a", &[]), t("b", &["a"]), t("c", &["a", "b"])];
         let mut done = HashSet::new();
-        assert_eq!(ready(&tasks, &done).iter().map(|t| &t.key[..]).collect::<Vec<_>>(), ["a"]);
+        assert_eq!(
+            ready(&tasks, &done)
+                .iter()
+                .map(|t| &t.key[..])
+                .collect::<Vec<_>>(),
+            ["a"]
+        );
         done.insert("a".to_string());
-        assert_eq!(ready(&tasks, &done).iter().map(|t| &t.key[..]).collect::<Vec<_>>(), ["b"]);
+        assert_eq!(
+            ready(&tasks, &done)
+                .iter()
+                .map(|t| &t.key[..])
+                .collect::<Vec<_>>(),
+            ["b"]
+        );
     }
 }

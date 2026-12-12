@@ -24,7 +24,9 @@ impl Backend {
             if found {
                 Ok(Self::Bwrap)
             } else {
-                Err(SandboxError::BackendUnavailable("`bwrap` not found on PATH".into()))
+                Err(SandboxError::BackendUnavailable(
+                    "`bwrap` not found on PATH".into(),
+                ))
             }
         } else {
             Ok(Self::None)
@@ -41,27 +43,44 @@ impl Backend {
         let tail = || std::iter::once(program.to_string()).chain(args.iter().cloned());
         match self {
             Self::None => (program.to_string(), args.to_vec()),
-            Self::Wsl => ("wsl.exe".into(), ["-e".to_string()].into_iter().chain(tail()).collect()),
-            Self::Bwrap => ("bwrap".into(), bwrap_args(policy).into_iter().chain(tail()).collect()),
+            Self::Wsl => (
+                "wsl.exe".into(),
+                ["-e".to_string()].into_iter().chain(tail()).collect(),
+            ),
+            Self::Bwrap => (
+                "bwrap".into(),
+                bwrap_args(policy).into_iter().chain(tail()).collect(),
+            ),
             Self::Seatbelt => (
                 "sandbox-exec".into(),
-                ["-p".to_string(), seatbelt_profile(policy)].into_iter().chain(tail()).collect(),
+                ["-p".to_string(), seatbelt_profile(policy)]
+                    .into_iter()
+                    .chain(tail())
+                    .collect(),
             ),
         }
     }
 }
 
 fn q(p: &std::path::Path) -> String {
-    p.to_string_lossy().replace('\\', "\\\\").replace('"', "\\\"")
+    p.to_string_lossy()
+        .replace('\\', "\\\\")
+        .replace('"', "\\\"")
 }
 
 /// SBPL profile: allow everything, then confine writes to the worktree (+ temp) and deny secrets.
 pub fn seatbelt_profile(p: &SandboxPolicy) -> String {
     let mut s = String::from("(version 1)\n(allow default)\n(deny file-write*)\n");
-    s.push_str(&format!("(allow file-write* (subpath \"{}\"))\n", q(&p.worktree_root)));
+    s.push_str(&format!(
+        "(allow file-write* (subpath \"{}\"))\n",
+        q(&p.worktree_root)
+    ));
     s.push_str("(allow file-write* (subpath \"/private/tmp\") (subpath \"/private/var/folders\") (literal \"/dev/null\"))\n");
     for d in &p.deny_paths {
-        s.push_str(&format!("(deny file-read* file-write* (subpath \"{}\"))\n", q(d)));
+        s.push_str(&format!(
+            "(deny file-read* file-write* (subpath \"{}\"))\n",
+            q(d)
+        ));
     }
     for r in &p.readonly_paths {
         s.push_str(&format!("(deny file-write* (subpath \"{}\"))\n", q(r)));
@@ -75,7 +94,17 @@ pub fn seatbelt_profile(p: &SandboxPolicy) -> String {
 /// Bubblewrap args: system RO, worktree RW, tmpfs over deny paths, optional `--unshare-net`.
 pub fn bwrap_args(p: &SandboxPolicy) -> Vec<String> {
     let s = |x: &str| x.to_string();
-    let mut a = vec![s("--ro-bind"), s("/"), s("/"), s("--dev"), s("/dev"), s("--proc"), s("/proc"), s("--tmpfs"), s("/tmp")];
+    let mut a = vec![
+        s("--ro-bind"),
+        s("/"),
+        s("/"),
+        s("--dev"),
+        s("/dev"),
+        s("--proc"),
+        s("/proc"),
+        s("--tmpfs"),
+        s("/tmp"),
+    ];
     let root = p.worktree_root.to_string_lossy().into_owned();
     a.extend([s("--bind"), root.clone(), root.clone()]);
     for r in &p.readonly_paths {
@@ -126,6 +155,12 @@ mod tests {
     fn wsl_wraps_with_dash_e() {
         let p = SandboxPolicy::new(".");
         let (prog, args) = Backend::Wsl.wrap(&p, "kiro-cli", &["acp".into()]);
-        assert_eq!((prog.as_str(), args.as_slice()), ("wsl.exe", &["-e".to_string(), "kiro-cli".into(), "acp".into()][..]));
+        assert_eq!(
+            (prog.as_str(), args.as_slice()),
+            (
+                "wsl.exe",
+                &["-e".to_string(), "kiro-cli".into(), "acp".into()][..]
+            )
+        );
     }
 }

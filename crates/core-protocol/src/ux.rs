@@ -77,7 +77,11 @@ pub struct ApplySessionResponse {
 /// `%LOCALAPPDATA%\anvil` (Windows), `~/Library/Application Support/anvil` (macOS),
 /// `$XDG_DATA_HOME/anvil` or `~/.local/share/anvil` (other unix).
 pub fn default_data_dir() -> PathBuf {
-    let env = |k: &str| std::env::var_os(k).filter(|v| !v.is_empty()).map(PathBuf::from);
+    let env = |k: &str| {
+        std::env::var_os(k)
+            .filter(|v| !v.is_empty())
+            .map(PathBuf::from)
+    };
     let base = if cfg!(windows) {
         env("LOCALAPPDATA")
     } else if cfg!(target_os = "macos") {
@@ -85,7 +89,8 @@ pub fn default_data_dir() -> PathBuf {
     } else {
         env("XDG_DATA_HOME").or_else(|| env("HOME").map(|h| h.join(".local").join("share")))
     };
-    base.map(|b| b.join("anvil")).unwrap_or_else(|| PathBuf::from(".anvil-dev"))
+    base.map(|b| b.join("anvil"))
+        .unwrap_or_else(|| PathBuf::from(".anvil-dev"))
 }
 
 #[cfg(test)]
@@ -96,12 +101,20 @@ mod tests {
     fn tiers_validate_and_map_to_autonomy() {
         assert!(UxTier::new(0).is_none() && UxTier::new(5).is_none());
         assert_eq!(UxTier::DEFAULT.default_autonomy(), AutonomyTier::Low);
-        assert_eq!(UxTier::new(2).unwrap().default_autonomy(), AutonomyTier::Medium);
-        assert_eq!(UxTier::new(4).unwrap().default_autonomy(), AutonomyTier::High);
+        assert_eq!(
+            UxTier::new(2).unwrap().default_autonomy(),
+            AutonomyTier::Medium
+        );
+        assert_eq!(
+            UxTier::new(4).unwrap().default_autonomy(),
+            AutonomyTier::High
+        );
     }
 
     #[test]
     fn default_data_dir_ends_with_anvil() {
-        assert!(default_data_dir().ends_with("anvil") || default_data_dir().ends_with(".anvil-dev"));
+        assert!(
+            default_data_dir().ends_with("anvil") || default_data_dir().ends_with(".anvil-dev")
+        );
     }
 }

@@ -45,7 +45,12 @@ impl NdjsonParser {
 
 /// Turns one stream-json message into events. Returns `Some(result)` for the final message.
 pub fn translate(msg: &Value, events: &mut Vec<EmittedEvent>) -> Option<Result<f64, String>> {
-    let content = |m: &Value| m["message"]["content"].as_array().cloned().unwrap_or_default();
+    let content = |m: &Value| {
+        m["message"]["content"]
+            .as_array()
+            .cloned()
+            .unwrap_or_default()
+    };
     match msg["type"].as_str()? {
         "assistant" => {
             for b in content(msg) {
@@ -78,7 +83,10 @@ pub fn translate(msg: &Value, events: &mut Vec<EmittedEvent>) -> Option<Result<f
         }
         "result" => {
             if msg["is_error"] == true {
-                Some(Err(msg["result"].as_str().unwrap_or("claude reported an error").to_string()))
+                Some(Err(msg["result"]
+                    .as_str()
+                    .unwrap_or("claude reported an error")
+                    .to_string()))
             } else {
                 Some(Ok(msg["total_cost_usd"].as_f64().unwrap_or(0.0)))
             }
@@ -126,12 +134,16 @@ impl EngineAdapter for NdjsonAdapter {
         let mut stderr = sc.child.stderr.take().expect("piped stderr");
         let err_task = tokio::spawn(async move {
             let mut buf = Vec::new();
-            let _ = (&mut stderr).take(STDERR_CAP as u64).read_to_end(&mut buf).await;
+            let _ = (&mut stderr)
+                .take(STDERR_CAP as u64)
+                .read_to_end(&mut buf)
+                .await;
             String::from_utf8_lossy(&buf).into_owned()
         });
 
         let mut stdout = sc.child.stdout.take().expect("piped stdout");
-        let (mut parser, mut events, mut chunk) = (NdjsonParser::default(), Vec::new(), [0u8; 4096]);
+        let (mut parser, mut events, mut chunk) =
+            (NdjsonParser::default(), Vec::new(), [0u8; 4096]);
         let mut outcome = None;
         let read = async {
             loop {
@@ -149,13 +161,18 @@ impl EngineAdapter for NdjsonAdapter {
                 }
             }
         };
-        let timed = tokio::time::timeout(std::time::Duration::from_millis(TURN_TIMEOUT_MS), read).await;
+        let timed =
+            tokio::time::timeout(std::time::Duration::from_millis(TURN_TIMEOUT_MS), read).await;
         sc.kill_tree();
         let diag = err_task.await.unwrap_or_default();
         match (timed, outcome) {
             (Err(_), _) => Err(AdapterError::Execution("claude turn timed out".into())),
             (Ok(Err(e)), _) => Err(e.into()),
-            (Ok(Ok(())), Some(Ok(cost_usd))) => Ok(TurnOutput { events, cost_usd, usage: Default::default() }),
+            (Ok(Ok(())), Some(Ok(cost_usd))) => Ok(TurnOutput {
+                events,
+                cost_usd,
+                usage: Default::default(),
+            }),
             (Ok(Ok(())), Some(Err(msg))) => Err(AdapterError::Execution(msg)),
             (Ok(Ok(())), None) => Err(AdapterError::Execution(format!(
                 "stream ended without a result message. stderr: {}",

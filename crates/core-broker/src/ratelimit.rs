@@ -30,7 +30,10 @@ impl TurnRateLimiter {
     pub fn check_at(&self, session_id: &str, now: Instant) -> Result<(), Duration> {
         let mut hits = self.hits.lock().expect("limiter lock");
         let q = hits.entry(session_id.to_string()).or_default();
-        while q.front().is_some_and(|t| now.duration_since(*t) >= self.window) {
+        while q
+            .front()
+            .is_some_and(|t| now.duration_since(*t) >= self.window)
+        {
             q.pop_front();
         }
         if q.len() >= self.max_turns {

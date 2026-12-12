@@ -38,8 +38,12 @@ pub struct ToolRequest {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Verdict {
     /// `context` is hook stdout to append to the tail turn message.
-    Allowed { context: Vec<String> },
-    Denied { reason: String },
+    Allowed {
+        context: Vec<String>,
+    },
+    Denied {
+        reason: String,
+    },
 }
 
 /// Every tool call goes through [`Broker::authorize`]: autonomy policy, then
@@ -59,7 +63,13 @@ impl Broker {
         hooks: HookBus,
         limiter: TurnRateLimiter,
     ) -> Self {
-        Self { store, events_tx, hooks, limiter, waiters: Mutex::default() }
+        Self {
+            store,
+            events_tx,
+            hooks,
+            limiter,
+            waiters: Mutex::default(),
+        }
     }
 
     /// Counts one turn against the session's rate limit.
@@ -78,14 +88,20 @@ impl Broker {
                 ),
             });
         }
-        let subject = if req.tool_name.is_empty() { &req.subject } else { &req.tool_name };
+        let subject = if req.tool_name.is_empty() {
+            &req.subject
+        } else {
+            &req.tool_name
+        };
         let context = match self
             .hooks
             .run(Trigger::PreToolUse, subject, &req.cwd, req.hook_depth)
             .await?
         {
             HookOutcome::Block { hook, reason } => {
-                return Ok(Verdict::Denied { reason: format!("blocked by hook '{hook}': {reason}") });
+                return Ok(Verdict::Denied {
+                    reason: format!("blocked by hook '{hook}': {reason}"),
+                });
             }
             HookOutcome::Continue { context } => context,
         };
@@ -99,19 +115,33 @@ impl Broker {
             &req.subject,
         )?;
         let (tx, rx) = oneshot::channel();
-        self.waiters.lock().expect("waiters lock").insert(approval.id.clone(), tx);
-        let _ = self.events_tx.send(AgUiFrame::ApprovalRequested { approval: approval.clone() });
+        self.waiters
+            .lock()
+            .expect("waiters lock")
+            .insert(approval.id.clone(), tx);
+        let _ = self.events_tx.send(AgUiFrame::ApprovalRequested {
+            approval: approval.clone(),
+        });
         // ponytail: if the caller drops this future (turn cancelled) the approval stays
         // `pending` in the inbox; add expiry/cancel handling when the UI needs it.
         match rx.await {
             Ok(true) => Ok(Verdict::Allowed { context }),
-            Ok(false) => Ok(Verdict::Denied { reason: "denied by user".into() }),
-            Err(_) => Ok(Verdict::Denied { reason: "approval abandoned".into() }),
+            Ok(false) => Ok(Verdict::Denied {
+                reason: "denied by user".into(),
+            }),
+            Err(_) => Ok(Verdict::Denied {
+                reason: "approval abandoned".into(),
+            }),
         }
     }
 
     /// Resolves a pending approval and wakes the suspended tool call, if any.
-    pub fn resolve(&self, id: &str, approve: bool, note: Option<&str>) -> Result<Approval, BrokerError> {
+    pub fn resolve(
+        &self,
+        id: &str,
+        approve: bool,
+        note: Option<&str>,
+    ) -> Result<Approval, BrokerError> {
         let approval = self
             .store
             .resolve_approval(id, approve, note)?
@@ -119,7 +149,9 @@ impl Broker {
         if let Some(tx) = self.waiters.lock().expect("waiters lock").remove(id) {
             let _ = tx.send(approve);
         }
-        let _ = self.events_tx.send(AgUiFrame::ApprovalResolved { approval: approval.clone() });
+        let _ = self.events_tx.send(AgUiFrame::ApprovalResolved {
+            approval: approval.clone(),
+        });
         Ok(approval)
     }
 }
@@ -135,7 +167,15 @@ mod tests {
         let store = Store::open_in_memory().unwrap();
         let p = store.create_project("p", "/tmp/p", "main").unwrap();
         let s = store
-            .create_session(&p.id, None, "mock", "wt", "/tmp/wt", AutonomyTier::Low, None)
+            .create_session(
+                &p.id,
+                None,
+                "mock",
+                "wt",
+                "/tmp/wt",
+                AutonomyTier::Low,
+                None,
+            )
             .unwrap();
         let (tx, _) = broadcast::channel(16);
         let broker = Broker::new(
@@ -166,7 +206,11 @@ mod tests {
         let b = broker.clone();
         let task = tokio::spawn(async move { b.authorize(&r).await.unwrap() });
         let id = loop {
-            if let Some(a) = store.list_approvals(Some(ApprovalStatus::Pending)).unwrap().first() {
+            if let Some(a) = store
+                .list_approvals(Some(ApprovalStatus::Pending))
+                .unwrap()
+                .first()
+            {
                 break a.id.clone();
             }
             tokio::task::yield_now().await;
@@ -174,14 +218,20 @@ mod tests {
         assert!(!task.is_finished());
         broker.resolve(&id, true, None).unwrap();
         assert_eq!(task.await.unwrap(), Verdict::Allowed { context: vec![] });
-        assert!(matches!(broker.resolve(&id, false, None), Err(BrokerError::AlreadyResolved(_))));
+        assert!(matches!(
+            broker.resolve(&id, false, None),
+            Err(BrokerError::AlreadyResolved(_))
+        ));
     }
 
     #[tokio::test]
     async fn denied_by_user_and_by_tier() {
         let (broker, store, sid) = setup(vec![]);
         let denied = req(&sid, AutonomyTier::ReadOnly, ToolCategory::FsWrite);
-        assert!(matches!(broker.authorize(&denied).await.unwrap(), Verdict::Denied { .. }));
+        assert!(matches!(
+            broker.authorize(&denied).await.unwrap(),
+            Verdict::Denied { .. }
+        ));
         let r = req(&sid, AutonomyTier::Low, ToolCategory::FsWrite);
         let b = broker.clone();
         let task = tokio::spawn(async move { b.authorize(&r).await.unwrap() });
@@ -193,7 +243,10 @@ mod tests {
         };
         broker.resolve(&id, false, Some("no")).unwrap();
         assert!(matches!(task.await.unwrap(), Verdict::Denied { .. }));
-        assert_eq!(store.get_approval(&id).unwrap().status, ApprovalStatus::Denied);
+        assert_eq!(
+            store.get_approval(&id).unwrap().status,
+            ApprovalStatus::Denied
+        );
     }
 
     #[tokio::test]
@@ -210,7 +263,10 @@ mod tests {
             timeout_ms: Some(2000),
         };
         let (broker, store, sid) = setup(vec![hook]);
-        let v = broker.authorize(&req(&sid, AutonomyTier::Low, ToolCategory::ShellBuild)).await.unwrap();
+        let v = broker
+            .authorize(&req(&sid, AutonomyTier::Low, ToolCategory::ShellBuild))
+            .await
+            .unwrap();
         assert!(matches!(v, Verdict::Denied { ref reason } if reason.contains("guard")));
         assert!(store.list_approvals(None).unwrap().is_empty());
     }

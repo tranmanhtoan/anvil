@@ -94,27 +94,49 @@ impl Handler for Client {
             .ok_or((-32602, "missing 'path'".to_string()));
         match method {
             "fs/read_text_file" => {
-                let target = self.gate.policy.check_read(path?).map_err(|e| denied(e.to_string()))?;
+                let target = self
+                    .gate
+                    .policy
+                    .check_read(path?)
+                    .map_err(|e| denied(e.to_string()))?;
                 self.gate
-                    .authorize("fs/read_text_file", ToolCategory::FsRead, &target.to_string_lossy())
+                    .authorize(
+                        "fs/read_text_file",
+                        ToolCategory::FsRead,
+                        &target.to_string_lossy(),
+                    )
                     .await
                     .map_err(denied)?;
-                let content =
-                    tokio::fs::read_to_string(&target).await.map_err(|e| denied(e.to_string()))?;
+                let content = tokio::fs::read_to_string(&target)
+                    .await
+                    .map_err(|e| denied(e.to_string()))?;
                 Ok(json!({ "content": content }))
             }
             "fs/write_text_file" => {
-                let target = self.gate.policy.check_write(path?).map_err(|e| denied(e.to_string()))?;
+                let target = self
+                    .gate
+                    .policy
+                    .check_write(path?)
+                    .map_err(|e| denied(e.to_string()))?;
                 self.gate
-                    .authorize("fs/write_text_file", ToolCategory::FsWrite, &target.to_string_lossy())
+                    .authorize(
+                        "fs/write_text_file",
+                        ToolCategory::FsWrite,
+                        &target.to_string_lossy(),
+                    )
                     .await
                     .map_err(denied)?;
-                let content =
-                    p["content"].as_str().ok_or((-32602, "missing 'content'".to_string()))?;
+                let content = p["content"]
+                    .as_str()
+                    .ok_or((-32602, "missing 'content'".to_string()))?;
                 if let Some(dir) = target.parent() {
-                    tokio::fs::create_dir_all(dir).await.map_err(|e| denied(e.to_string()))?;
+                    tokio::fs::create_dir_all(dir)
+                        .await
+                        .map_err(|e| denied(e.to_string()))?;
                 }
-                tokio::fs::write(&target, content).await.map_err(|e| denied(e.to_string()))?;
+                tokio::fs::write(&target, content)
+                    .await
+                    .map_err(|e| denied(e.to_string()))?;
                 self.events.push(EmittedEvent {
                     kind: EventKind::ToolCall,
                     payload: json!({
@@ -136,7 +158,9 @@ impl Handler for Client {
                     .iter()
                     .find(|o| o["kind"].as_str().is_some_and(|k| k.starts_with(wanted)));
                 Ok(match pick {
-                    Some(o) => json!({ "outcome": { "outcome": "selected", "optionId": o["optionId"] } }),
+                    Some(o) => {
+                        json!({ "outcome": { "outcome": "selected", "optionId": o["optionId"] } })
+                    }
                     None => json!({ "outcome": { "outcome": "cancelled" } }),
                 })
             }
@@ -188,7 +212,13 @@ impl EngineAdapter for AcpAdapter {
                 }),
             )
             .await?;
-            let s = rpc.call(&mut h, "session/new", json!({ "cwd": cwd, "mcpServers": [] })).await?;
+            let s = rpc
+                .call(
+                    &mut h,
+                    "session/new",
+                    json!({ "cwd": cwd, "mcpServers": [] }),
+                )
+                .await?;
             let sid = s["sessionId"]
                 .as_str()
                 .ok_or_else(|| AdapterError::Execution("session/new returned no sessionId".into()))?
@@ -207,7 +237,11 @@ impl EngineAdapter for AcpAdapter {
         match res {
             Err(_) => Err(AdapterError::Execution("ACP turn timed out".into())),
             Ok(Err(e)) => Err(e),
-            Ok(Ok(_stop)) => Ok(TurnOutput { events: h.events, cost_usd: 0.0, usage: Default::default() }),
+            Ok(Ok(_stop)) => Ok(TurnOutput {
+                events: h.events,
+                cost_usd: 0.0,
+                usage: Default::default(),
+            }),
         }
     }
 }

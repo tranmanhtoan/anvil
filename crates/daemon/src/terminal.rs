@@ -49,7 +49,9 @@ pub(crate) async fn terminal(
     }
     let session = state.store.get_session(&id)?;
     if session.status == SessionStatus::Done {
-        return Err(ApiError::Conflict("session was applied; its worktree no longer exists".into()));
+        return Err(ApiError::Conflict(
+            "session was applied; its worktree no longer exists".into(),
+        ));
     }
     let shell = state.terminal_shell.clone().unwrap_or_else(default_shell);
     let cwd = session.worktree_path;
@@ -61,7 +63,12 @@ pub(crate) async fn terminal(
 }
 
 async fn bridge(mut socket: WebSocket, shell: String, cwd: String) -> anyhow::Result<()> {
-    let pair = native_pty_system().openpty(PtySize { rows: 24, cols: 80, pixel_width: 0, pixel_height: 0 })?;
+    let pair = native_pty_system().openpty(PtySize {
+        rows: 24,
+        cols: 80,
+        pixel_width: 0,
+        pixel_height: 0,
+    })?;
     let mut cmd = CommandBuilder::new(shell);
     cmd.cwd(cwd);
     cmd.env("TERM", "xterm-256color");

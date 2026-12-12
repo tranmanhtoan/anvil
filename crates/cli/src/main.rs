@@ -1,7 +1,7 @@
 use anvil_protocol::{
-    AdaptersResponse, AutonomyTier, CreateProjectRequest, CreateSessionRequest,
-    ForkSessionRequest, ForkSessionResponse, HealthResponse, PreflightReport, Project, RewindRequest,
-    RewindResponse, SendTurnRequest, SendTurnResponse, Session, SessionEvent,
+    AdaptersResponse, AutonomyTier, CreateProjectRequest, CreateSessionRequest, ForkSessionRequest,
+    ForkSessionResponse, HealthResponse, PreflightReport, Project, RewindRequest, RewindResponse,
+    SendTurnRequest, SendTurnResponse, Session, SessionEvent,
 };
 use clap::{Parser, Subcommand};
 
@@ -164,9 +164,14 @@ async fn main() -> anyhow::Result<()> {
         .filter(|t| !t.is_empty());
     let mut headers = reqwest::header::HeaderMap::new();
     if let Some(t) = &token {
-        headers.insert(reqwest::header::AUTHORIZATION, format!("Bearer {t}").parse()?);
+        headers.insert(
+            reqwest::header::AUTHORIZATION,
+            format!("Bearer {t}").parse()?,
+        );
     }
-    let client = reqwest::Client::builder().default_headers(headers).build()?;
+    let client = reqwest::Client::builder()
+        .default_headers(headers)
+        .build()?;
     let result = run(cli, &client, &base).await;
     if let Err(e) = &result {
         let unauthorized = e
@@ -186,9 +191,11 @@ async fn main() -> anyhow::Result<()> {
 
 async fn run(cli: Cli, client: &reqwest::Client, base: &str) -> anyhow::Result<()> {
     match cli.command {
-        Commands::Ask { prompt, engine, new } => {
-            level1::ask(client, base, prompt.join(" "), engine, new).await?
-        }
+        Commands::Ask {
+            prompt,
+            engine,
+            new,
+        } => level1::ask(client, base, prompt.join(" "), engine, new).await?,
         Commands::Apply => level1::apply(client, base).await?,
         Commands::Rewind => level1::rewind(client, base).await?,
         Commands::Tier { level } => level1::tier(client, base, level).await?,
@@ -212,10 +219,7 @@ async fn run(cli: Cli, client: &reqwest::Client, base: &str) -> anyhow::Result<(
                 .json()
                 .await?;
             for a in res.adapters {
-                println!(
-                    "{:<14} | {:<14?} | {}",
-                    a.id, a.transport, a.display_name
-                );
+                println!("{:<14} | {:<14?} | {}", a.id, a.transport, a.display_name);
             }
         }
         Commands::Doctor => {
@@ -231,18 +235,31 @@ async fn run(cli: Cli, client: &reqwest::Client, base: &str) -> anyhow::Result<(
             println!("Engines (scanned in {} ms):", r.elapsed_ms);
             for e in &r.engines {
                 let status = serde_json::to_value(e.status)?;
-                println!("  {:<12} {:<15} {}", e.id, status.as_str().unwrap_or("?"), e.detail);
+                println!(
+                    "  {:<12} {:<15} {}",
+                    e.id,
+                    status.as_str().unwrap_or("?"),
+                    e.detail
+                );
                 for c in &e.config_files {
                     println!("  {:<12} {:<15} config: {c}", "", "");
                 }
             }
             println!("Tools:");
             for t in &r.tools {
-                println!("  {:<12} {}", t.name, t.path.as_deref().unwrap_or("not found"));
+                println!(
+                    "  {:<12} {}",
+                    t.name,
+                    t.path.as_deref().unwrap_or("not found")
+                );
             }
             println!("Local LLM servers:");
             for l in &r.local_llms {
-                let state = if l.reachable { l.models.join(", ") } else { "not running".into() };
+                let state = if l.reachable {
+                    l.models.join(", ")
+                } else {
+                    "not running".into()
+                };
                 println!("  {:<12} {:<24} {state}", l.name, l.base_url);
             }
         }

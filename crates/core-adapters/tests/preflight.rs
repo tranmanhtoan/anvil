@@ -4,7 +4,11 @@ use anvil_protocol::{AdapterManifest, EngineStatus, PreflightReport};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 
 fn manifest(id: &str, command: &str, healthcheck: &[&str]) -> AdapterManifest {
-    let hc = healthcheck.iter().map(|a| format!("'{a}'")).collect::<Vec<_>>().join(", ");
+    let hc = healthcheck
+        .iter()
+        .map(|a| format!("'{a}'"))
+        .collect::<Vec<_>>()
+        .join(", ");
     AdapterManifest::from_toml_str(&format!(
         "schema_version = 1\nid = \"{id}\"\ndisplay_name = \"{id}\"\ntransport = \"ndjson_stdio\"\n\
          [binary]\ncommand = '{command}'\n[healthcheck]\ncommand = [{hc}]\ntimeout_ms = 5000\n"
@@ -22,7 +26,10 @@ async fn fake_llm() -> u16 {
             let _ = s.read(&mut buf).await;
             let body = r#"{"object":"list","data":[{"id":"qwen3-coder"}]}"#;
             let _ = s
-                .write_all(format!("HTTP/1.0 200 OK\r\nContent-Type: application/json\r\n\r\n{body}").as_bytes())
+                .write_all(
+                    format!("HTTP/1.0 200 OK\r\nContent-Type: application/json\r\n\r\n{body}")
+                        .as_bytes(),
+                )
                 .await;
         }
     });
@@ -41,7 +48,8 @@ fn status(r: &PreflightReport, id: &str) -> EngineStatus {
 #[tokio::test]
 async fn two_phase_scan_detects_verifies_and_probes() {
     let exe = env!("CARGO_BIN_EXE_anvil-fake-agent");
-    let manifests = vec![
+    let manifests =
+        vec![
         // `acp` with stdin closed exits 0, so the healthcheck passes.
         manifest("codex", exe, &[exe, "acp"]),
         // Unknown mode exits 64.
@@ -62,7 +70,10 @@ async fn two_phase_scan_detects_verifies_and_probes() {
         pathext: None,
         home: Some(home.path().into()),
         root: Some(root.path().into()),
-        llm_ports: vec![("fake".into(), fake_llm().await), ("closed".into(), closed_port().await)],
+        llm_ports: vec![
+            ("fake".into(), fake_llm().await),
+            ("closed".into(), closed_port().await),
+        ],
     };
 
     let r1 = scan_phase1(&manifests, &env).await;
@@ -75,7 +86,10 @@ async fn two_phase_scan_detects_verifies_and_probes() {
     let codex = r1.engines.iter().find(|e| e.id == "codex").unwrap();
     assert_eq!(codex.config_files.len(), 1);
     let claude = r1.engines.iter().find(|e| e.id == "claude-code").unwrap();
-    assert!(claude.config_files[0].ends_with("CLAUDE.md"), "project rules found even without the binary");
+    assert!(
+        claude.config_files[0].ends_with("CLAUDE.md"),
+        "project rules found even without the binary"
+    );
     let fake = &r1.local_llms[0];
     assert!(fake.reachable);
     assert_eq!(fake.models, vec!["qwen3-coder"]);

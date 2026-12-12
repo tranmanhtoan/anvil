@@ -27,7 +27,17 @@ struct Env {
 fn env(hooks: Vec<Hook>) -> Env {
     let store = Store::open_in_memory().unwrap();
     let p = store.create_project("p", "/tmp/p", "main").unwrap();
-    let s = store.create_session(&p.id, None, "fake", "wt", "/tmp/wt", AutonomyTier::Low, None).unwrap();
+    let s = store
+        .create_session(
+            &p.id,
+            None,
+            "fake",
+            "wt",
+            "/tmp/wt",
+            AutonomyTier::Low,
+            None,
+        )
+        .unwrap();
     let (tx, _) = broadcast::channel(16);
     let broker = Arc::new(Broker::new(
         store.clone(),
@@ -35,7 +45,12 @@ fn env(hooks: Vec<Hook>) -> Env {
         HookBus::new(hooks).unwrap(),
         TurnRateLimiter::per_minute(100),
     ));
-    Env { broker, store, session_id: s.id, dir: tempfile::tempdir().unwrap() }
+    Env {
+        broker,
+        store,
+        session_id: s.id,
+        dir: tempfile::tempdir().unwrap(),
+    }
 }
 
 fn turn(e: &Env, prompt: &str, tier: AutonomyTier) -> TurnInput {
@@ -62,7 +77,10 @@ fn acp(e: &Env) -> AcpAdapter {
 #[tokio::test]
 async fn acp_handshake_and_chunk_coalescing() {
     let e = env(vec![]);
-    let out = acp(&e).run_turn(turn(&e, "hi", AutonomyTier::Medium)).await.unwrap();
+    let out = acp(&e)
+        .run_turn(turn(&e, "hi", AutonomyTier::Medium))
+        .await
+        .unwrap();
     assert_eq!(text(&out), "echo: hi");
     assert_eq!(out.events.len(), 1, "adjacent chunks are merged");
 }
@@ -70,15 +88,27 @@ async fn acp_handshake_and_chunk_coalescing() {
 #[tokio::test]
 async fn acp_fs_write_is_mediated_by_policy_and_autonomy() {
     let e = env(vec![]);
-    let out = acp(&e).run_turn(turn(&e, "write:src/a.txt:hello", AutonomyTier::Medium)).await.unwrap();
+    let out = acp(&e)
+        .run_turn(turn(&e, "write:src/a.txt:hello", AutonomyTier::Medium))
+        .await
+        .unwrap();
     assert_eq!(text(&out), "write ok");
-    assert_eq!(std::fs::read_to_string(e.dir.path().join("src/a.txt")).unwrap(), "hello");
+    assert_eq!(
+        std::fs::read_to_string(e.dir.path().join("src/a.txt")).unwrap(),
+        "hello"
+    );
 
-    let out = acp(&e).run_turn(turn(&e, "write:../escape.txt:x", AutonomyTier::Medium)).await.unwrap();
+    let out = acp(&e)
+        .run_turn(turn(&e, "write:../escape.txt:x", AutonomyTier::Medium))
+        .await
+        .unwrap();
     assert!(text(&out).starts_with("write failed"), "{}", text(&out));
     assert!(!e.dir.path().parent().unwrap().join("escape.txt").exists());
 
-    let out = acp(&e).run_turn(turn(&e, "write:ro.txt:x", AutonomyTier::ReadOnly)).await.unwrap();
+    let out = acp(&e)
+        .run_turn(turn(&e, "write:ro.txt:x", AutonomyTier::ReadOnly))
+        .await
+        .unwrap();
     assert!(text(&out).contains("denied"), "{}", text(&out));
     assert!(!e.dir.path().join("ro.txt").exists());
 }
@@ -97,7 +127,10 @@ async fn acp_fs_write_goes_through_hook_bus_exit_2() {
         timeout_ms: Some(5000),
     };
     let e = env(vec![hook]);
-    let out = acp(&e).run_turn(turn(&e, "write:a.txt:x", AutonomyTier::High)).await.unwrap();
+    let out = acp(&e)
+        .run_turn(turn(&e, "write:a.txt:x", AutonomyTier::High))
+        .await
+        .unwrap();
     assert!(text(&out).contains("guard"), "{}", text(&out));
     assert!(!e.dir.path().join("a.txt").exists());
 }
@@ -109,12 +142,20 @@ async fn acp_fs_write_at_low_autonomy_waits_for_human_approval() {
     let input = turn(&e, "write:b.txt:ok", AutonomyTier::Low);
     let task = tokio::spawn(async move { adapter.run_turn(input).await.unwrap() });
     let id = loop {
-        if let Some(a) = e.store.list_approvals(Some(ApprovalStatus::Pending)).unwrap().first() {
+        if let Some(a) = e
+            .store
+            .list_approvals(Some(ApprovalStatus::Pending))
+            .unwrap()
+            .first()
+        {
             break a.id.clone();
         }
         tokio::time::sleep(std::time::Duration::from_millis(20)).await;
     };
-    assert!(!e.dir.path().join("b.txt").exists(), "must not write before approval");
+    assert!(
+        !e.dir.path().join("b.txt").exists(),
+        "must not write before approval"
+    );
     e.broker.resolve(&id, true, None).unwrap();
     assert_eq!(text(&task.await.unwrap()), "write ok");
     assert!(Path::new(&e.dir.path().join("b.txt")).exists());
@@ -123,9 +164,15 @@ async fn acp_fs_write_at_low_autonomy_waits_for_human_approval() {
 #[tokio::test]
 async fn acp_permission_requests_route_through_broker() {
     let e = env(vec![]);
-    let out = acp(&e).run_turn(turn(&e, "perm", AutonomyTier::Medium)).await.unwrap();
+    let out = acp(&e)
+        .run_turn(turn(&e, "perm", AutonomyTier::Medium))
+        .await
+        .unwrap();
     assert_eq!(text(&out), "permission:yes");
-    let out = acp(&e).run_turn(turn(&e, "perm", AutonomyTier::ReadOnly)).await.unwrap();
+    let out = acp(&e)
+        .run_turn(turn(&e, "perm", AutonomyTier::ReadOnly))
+        .await
+        .unwrap();
     assert_eq!(text(&out), "permission:no");
 }
 
@@ -133,7 +180,10 @@ async fn acp_permission_requests_route_through_broker() {
 async fn ndjson_runner_translates_stream_and_cost() {
     let e = env(vec![]);
     let adapter = NdjsonAdapter::new(manifest("claude-code", "ndjson_stdio", "ndjson"));
-    let out = adapter.run_turn(turn(&e, "go", AutonomyTier::Low)).await.unwrap();
+    let out = adapter
+        .run_turn(turn(&e, "go", AutonomyTier::Low))
+        .await
+        .unwrap();
     assert_eq!(out.cost_usd, 0.5);
     assert_eq!(text(&out), "hello from claude");
     assert!(out.events.iter().any(|x| x.kind == EventKind::ToolCall));
@@ -147,8 +197,14 @@ async fn missing_binary_is_a_clean_error() {
         "schema_version = 1\nid = \"x\"\ndisplay_name = \"x\"\ntransport = \"ndjson_stdio\"\n[binary]\ncommand = \"definitely-not-installed-xyz\"\n",
     )
     .unwrap();
-    let err = NdjsonAdapter::new(m).run_turn(turn(&e, "go", AutonomyTier::Low)).await.unwrap_err();
-    assert!(err.to_string().to_lowercase().contains("os error") || err.to_string().contains("not"), "{err}");
+    let err = NdjsonAdapter::new(m)
+        .run_turn(turn(&e, "go", AutonomyTier::Low))
+        .await
+        .unwrap_err();
+    assert!(
+        err.to_string().to_lowercase().contains("os error") || err.to_string().contains("not"),
+        "{err}"
+    );
 }
 
 fn codex(e: &Env) -> CodexAdapter {
@@ -158,19 +214,35 @@ fn codex(e: &Env) -> CodexAdapter {
 #[tokio::test]
 async fn codex_handshake_and_agent_message() {
     let e = env(vec![]);
-    let out = codex(&e).run_turn(turn(&e, "hi", AutonomyTier::Medium)).await.unwrap();
+    let out = codex(&e)
+        .run_turn(turn(&e, "hi", AutonomyTier::Medium))
+        .await
+        .unwrap();
     assert_eq!(text(&out), "echo: hi sandbox=workspaceWrite");
-    let out = codex(&e).run_turn(turn(&e, "hi", AutonomyTier::ReadOnly)).await.unwrap();
+    let out = codex(&e)
+        .run_turn(turn(&e, "hi", AutonomyTier::ReadOnly))
+        .await
+        .unwrap();
     assert!(text(&out).ends_with("sandbox=readOnly"));
 }
 
 #[tokio::test]
 async fn codex_command_approval_routes_through_broker() {
     let e = env(vec![]);
-    let out = codex(&e).run_turn(turn(&e, "cmd", AutonomyTier::Medium)).await.unwrap();
+    let out = codex(&e)
+        .run_turn(turn(&e, "cmd", AutonomyTier::Medium))
+        .await
+        .unwrap();
     assert!(text(&out).starts_with("cmd:accept"), "{}", text(&out));
-    assert!(out.events.iter().any(|x| x.kind == EventKind::ToolResult && x.payload["ok"] == true));
-    let out = codex(&e).run_turn(turn(&e, "cmd", AutonomyTier::ReadOnly)).await.unwrap();
+    assert!(
+        out.events
+            .iter()
+            .any(|x| x.kind == EventKind::ToolResult && x.payload["ok"] == true)
+    );
+    let out = codex(&e)
+        .run_turn(turn(&e, "cmd", AutonomyTier::ReadOnly))
+        .await
+        .unwrap();
     assert!(text(&out).starts_with("cmd:decline"), "{}", text(&out));
 }
 
@@ -181,7 +253,12 @@ async fn codex_command_at_low_autonomy_waits_for_human_approval() {
     let input = turn(&e, "cmd", AutonomyTier::Low);
     let task = tokio::spawn(async move { adapter.run_turn(input).await.unwrap() });
     let id = loop {
-        if let Some(a) = e.store.list_approvals(Some(ApprovalStatus::Pending)).unwrap().first() {
+        if let Some(a) = e
+            .store
+            .list_approvals(Some(ApprovalStatus::Pending))
+            .unwrap()
+            .first()
+        {
             break a.id.clone();
         }
         tokio::time::sleep(std::time::Duration::from_millis(20)).await;
@@ -194,10 +271,16 @@ async fn codex_command_at_low_autonomy_waits_for_human_approval() {
 #[tokio::test]
 async fn codex_file_change_outside_worktree_is_declined() {
     let e = env(vec![]);
-    let out = codex(&e).run_turn(turn(&e, "write:inside.txt", AutonomyTier::Medium)).await.unwrap();
+    let out = codex(&e)
+        .run_turn(turn(&e, "write:inside.txt", AutonomyTier::Medium))
+        .await
+        .unwrap();
     assert!(text(&out).starts_with("file:accept"), "{}", text(&out));
     assert!(e.dir.path().join("inside.txt").exists());
-    let out = codex(&e).run_turn(turn(&e, "write:../outside.txt", AutonomyTier::High)).await.unwrap();
+    let out = codex(&e)
+        .run_turn(turn(&e, "write:../outside.txt", AutonomyTier::High))
+        .await
+        .unwrap();
     assert!(text(&out).starts_with("file:decline"), "{}", text(&out));
     assert!(!e.dir.path().parent().unwrap().join("outside.txt").exists());
 }
@@ -205,6 +288,9 @@ async fn codex_file_change_outside_worktree_is_declined() {
 #[tokio::test]
 async fn codex_failed_turn_is_an_error() {
     let e = env(vec![]);
-    let err = codex(&e).run_turn(turn(&e, "fail", AutonomyTier::Medium)).await.unwrap_err();
+    let err = codex(&e)
+        .run_turn(turn(&e, "fail", AutonomyTier::Medium))
+        .await
+        .unwrap_err();
     assert!(err.to_string().contains("boom"), "{err}");
 }

@@ -26,7 +26,10 @@ pub struct AgentLimits {
 
 impl Default for AgentLimits {
     fn default() -> Self {
-        Self { max_steps: 30, max_nudges: 2 }
+        Self {
+            max_steps: 30,
+            max_nudges: 2,
+        }
     }
 }
 
@@ -77,7 +80,9 @@ pub async fn run_agent(
             break Ending::StepLimit;
         }
         steps += 1;
-        let reply = client.complete(&prefix.system, &prefix.tools, &history).await?;
+        let reply = client
+            .complete(&prefix.system, &prefix.tools, &history)
+            .await?;
         usage.input_tokens += reply.usage.input_tokens;
         usage.output_tokens += reply.usage.output_tokens;
         usage.cached_tokens += reply.usage.cached_tokens;
@@ -89,12 +94,18 @@ pub async fn run_agent(
         };
         let (visible, thoughts) = split_think(&text);
         if !visible.is_empty() || !thoughts.is_empty() {
-            events.push(event(EventKind::TextDelta, json!({ "text": visible, "thinking": thoughts.join("\n\n") })));
+            events.push(event(
+                EventKind::TextDelta,
+                json!({ "text": visible, "thinking": thoughts.join("\n\n") }),
+            ));
         }
 
         // Keep the model's own words, <think> blocks included, in the history.
         let records: Vec<ToolCallRecord> = calls.iter().map(record).collect();
-        history.push(Msg::Assistant { text, calls: records.clone() });
+        history.push(Msg::Assistant {
+            text,
+            calls: records.clone(),
+        });
 
         if calls.is_empty() {
             if nudges >= limits.max_nudges {
@@ -107,11 +118,18 @@ pub async fn run_agent(
 
         let mut finished = false;
         for (call, rec) in calls.iter().zip(&records) {
-            events.push(event(EventKind::ToolCall, json!({ "id": rec.id, "tool": rec.name, "args": rec.args })));
+            events.push(event(
+                EventKind::ToolCall,
+                json!({ "id": rec.id, "tool": rec.name, "args": rec.args }),
+            ));
             let content = if !known.contains(&call.name.as_str()) {
                 crate::tools::ToolResult {
                     ok: false,
-                    content: format!("unknown tool '{}'. Available: {}", call.name, known.join(", ")),
+                    content: format!(
+                        "unknown tool '{}'. Available: {}",
+                        call.name,
+                        known.join(", ")
+                    ),
                     finished: None,
                 }
             } else {
@@ -119,7 +137,9 @@ pub async fn run_agent(
                     Ok(args) => env.execute(&call.name, &args).await,
                     Err(e) => crate::tools::ToolResult {
                         ok: false,
-                        content: format!("the arguments are not valid JSON ({e}). Send one JSON object."),
+                        content: format!(
+                            "the arguments are not valid JSON ({e}). Send one JSON object."
+                        ),
                         finished: None,
                     },
                 }
@@ -129,10 +149,16 @@ pub async fn run_agent(
                 json!({ "id": rec.id, "tool": rec.name, "ok": content.ok, "output": clip(&content.content) }),
             ));
             if let Some(summary) = &content.finished {
-                events.push(event(EventKind::TextDelta, json!({ "text": summary, "final": true })));
+                events.push(event(
+                    EventKind::TextDelta,
+                    json!({ "text": summary, "final": true }),
+                ));
                 finished = true;
             }
-            history.push(Msg::Tool { call_id: rec.id.clone(), content: content.content });
+            history.push(Msg::Tool {
+                call_id: rec.id.clone(),
+                content: content.content,
+            });
         }
         if finished {
             break Ending::Finished;
@@ -141,16 +167,31 @@ pub async fn run_agent(
 
     let note = match ending {
         Ending::Finished => None,
-        Ending::Stalled => Some("The model kept answering without using tools; its last answer is shown above."),
+        Ending::Stalled => {
+            Some("The model kept answering without using tools; its last answer is shown above.")
+        }
         Ending::StepLimit => Some("Stopped: the step limit for one turn was reached."),
     };
     if let Some(note) = note {
-        events.push(event(EventKind::TextDelta, json!({ "text": note, "stalled": ending == Ending::Stalled })));
+        events.push(event(
+            EventKind::TextDelta,
+            json!({ "text": note, "stalled": ending == Ending::Stalled }),
+        ));
     }
-    Ok(AgentRun { events, usage, ending, steps, nudges })
+    Ok(AgentRun {
+        events,
+        usage,
+        ending,
+        steps,
+        nudges,
+    })
 }
 
 /// Arguments that cannot be repaired are stored as `{}`; the tool result tells the model why.
 fn record(c: &RawCall) -> ToolCallRecord {
-    ToolCallRecord { id: c.id.clone(), name: c.name.clone(), args: repair_json(&c.arguments).unwrap_or_else(|_| json!({})) }
+    ToolCallRecord {
+        id: c.id.clone(),
+        name: c.name.clone(),
+        args: repair_json(&c.arguments).unwrap_or_else(|_| json!({})),
+    }
 }

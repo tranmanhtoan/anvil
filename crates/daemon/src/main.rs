@@ -6,7 +6,10 @@ use clap::Parser;
 use tracing_subscriber::EnvFilter;
 
 #[derive(Debug, Parser)]
-#[command(name = "anvild", about = "Anvil Core Daemon — Zero-Telemetry Multi-Agent Runtime")]
+#[command(
+    name = "anvild",
+    about = "Anvil Core Daemon — Zero-Telemetry Multi-Agent Runtime"
+)]
 struct Args {
     /// Loopback bind address
     #[arg(long, default_value = "127.0.0.1:7700")]

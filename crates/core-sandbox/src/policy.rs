@@ -63,7 +63,10 @@ impl SandboxPolicy {
     pub fn check_read(&self, path: &Path) -> Result<PathBuf, SandboxError> {
         let root = resolve(&self.worktree_root, &self.worktree_root);
         let target = resolve(&root, path);
-        let blocked = self.deny_paths.iter().any(|p| target.starts_with(resolve(&root, p)));
+        let blocked = self
+            .deny_paths
+            .iter()
+            .any(|p| target.starts_with(resolve(&root, p)));
         if !target.starts_with(&root) || blocked {
             return Err(SandboxError::ReadDenied(target));
         }
@@ -72,7 +75,11 @@ impl SandboxPolicy {
 }
 
 fn resolve(base: &Path, path: &Path) -> PathBuf {
-    let abs = if path.is_absolute() { path.to_path_buf() } else { base.join(path) };
+    let abs = if path.is_absolute() {
+        path.to_path_buf()
+    } else {
+        base.join(path)
+    };
     let mut norm = PathBuf::new();
     for c in abs.components() {
         match c {
@@ -114,7 +121,10 @@ mod tests {
         assert!(p.check_write(&dir.path().join("a/b/c.txt")).is_ok());
         assert!(p.check_write(Path::new("../escape.txt")).is_err());
         assert!(p.check_write(Path::new("a/../../escape.txt")).is_err());
-        assert!(p.check_write(&std::env::temp_dir().join("elsewhere.txt")).is_err());
+        assert!(
+            p.check_write(&std::env::temp_dir().join("elsewhere.txt"))
+                .is_err()
+        );
         assert!(p.check_write(Path::new("secret/key")).is_err());
         assert!(p.check_write(Path::new("vendor/lib.rs")).is_err());
         assert!(p.check_read(Path::new("vendor/lib.rs")).is_ok());

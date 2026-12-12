@@ -3,7 +3,9 @@
 use std::sync::Arc;
 use std::time::Duration;
 
-use anvil_adapters::{AdapterError, AdapterResult, EngineAdapter, TokenUsage, TurnInput, TurnOutput};
+use anvil_adapters::{
+    AdapterError, AdapterResult, EngineAdapter, TokenUsage, TurnInput, TurnOutput,
+};
 use anvil_broker::Broker;
 use anvil_sandbox::SandboxPolicy;
 use async_trait::async_trait;
@@ -66,7 +68,11 @@ pub struct LocalAdapter {
 
 impl LocalAdapter {
     pub fn new(broker: Arc<Broker>, cfg: LocalConfig) -> Self {
-        Self { broker, cfg, maps: MapCache::default() }
+        Self {
+            broker,
+            cfg,
+            maps: MapCache::default(),
+        }
     }
 }
 

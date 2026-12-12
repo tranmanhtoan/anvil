@@ -77,8 +77,14 @@ pub struct RawCall {
 pub enum Msg {
     User(String),
     /// `text` is the raw model output, `<think>` blocks included.
-    Assistant { text: String, calls: Vec<ToolCallRecord> },
-    Tool { call_id: String, content: String },
+    Assistant {
+        text: String,
+        calls: Vec<ToolCallRecord>,
+    },
+    Tool {
+        call_id: String,
+        content: String,
+    },
 }
 
 /// A tool call as stored in the history: arguments are already valid JSON.
@@ -137,10 +143,12 @@ fn messages_json(wire: WireKind, system: &str, msgs: &[Msg]) -> Vec<Value> {
                 if !calls.is_empty() {
                     v["tool_calls"] = calls
                         .iter()
-                        .map(|c| json!({
-                            "id": c.id, "type": "function",
-                            "function": { "name": c.name, "arguments": c.args.to_string() }
-                        }))
+                        .map(|c| {
+                            json!({
+                                "id": c.id, "type": "function",
+                                "function": { "name": c.name, "arguments": c.args.to_string() }
+                            })
+                        })
                         .collect();
                 }
                 v
@@ -153,9 +161,11 @@ fn messages_json(wire: WireKind, system: &str, msgs: &[Msg]) -> Vec<Value> {
                 if !text.is_empty() {
                     blocks.push(json!({ "type": "text", "text": text }));
                 }
-                blocks.extend(calls.iter().map(|c| json!({
-                    "type": "tool_use", "id": c.id, "name": c.name, "input": c.args
-                })));
+                blocks.extend(calls.iter().map(|c| {
+                    json!({
+                        "type": "tool_use", "id": c.id, "name": c.name, "input": c.args
+                    })
+                }));
                 json!({ "role": "assistant", "content": blocks })
             }
             (WireKind::Anthropic, Msg::Tool { call_id, content }) => json!({
@@ -176,7 +186,9 @@ fn messages_json(wire: WireKind, system: &str, msgs: &[Msg]) -> Vec<Value> {
             };
             match merged.last_mut() {
                 Some(last) if both_results(last, &m) => {
-                    if let (Some(dst), Some(src)) = (last["content"].as_array_mut(), m["content"].as_array()) {
+                    if let (Some(dst), Some(src)) =
+                        (last["content"].as_array_mut(), m["content"].as_array())
+                    {
                         dst.extend(src.iter().cloned());
                     }
                 }
@@ -251,13 +263,23 @@ pub struct Accumulator {
 impl Accumulator {
     pub fn feed_openai(&mut self, v: &Value) -> Result<(), HarnessError> {
         if let Some(err) = v.get("error") {
-            return Err(HarnessError::Model(err["message"].as_str().unwrap_or(&err.to_string()).to_string()));
+            return Err(HarnessError::Model(
+                err["message"]
+                    .as_str()
+                    .unwrap_or(&err.to_string())
+                    .to_string(),
+            ));
         }
         if let Some(u) = v.get("usage").filter(|u| u.is_object()) {
-            self.usage.input_tokens = u["prompt_tokens"].as_u64().unwrap_or(self.usage.input_tokens);
-            self.usage.output_tokens = u["completion_tokens"].as_u64().unwrap_or(self.usage.output_tokens);
-            self.usage.cached_tokens =
-                u["prompt_tokens_details"]["cached_tokens"].as_u64().unwrap_or(self.usage.cached_tokens);
+            self.usage.input_tokens = u["prompt_tokens"]
+                .as_u64()
+                .unwrap_or(self.usage.input_tokens);
+            self.usage.output_tokens = u["completion_tokens"]
+                .as_u64()
+                .unwrap_or(self.usage.output_tokens);
+            self.usage.cached_tokens = u["prompt_tokens_details"]["cached_tokens"]
+                .as_u64()
+                .unwrap_or(self.usage.cached_tokens);
         }
         let delta = &v["choices"][0]["delta"];
         if let Some(t) = delta["content"].as_str() {
@@ -292,7 +314,12 @@ impl Accumulator {
         let idx = v["index"].as_u64().unwrap_or(0) as usize;
         match v["type"].as_str() {
             Some("error") => {
-                return Err(HarnessError::Model(v["error"]["message"].as_str().unwrap_or("model error").to_string()));
+                return Err(HarnessError::Model(
+                    v["error"]["message"]
+                        .as_str()
+                        .unwrap_or("model error")
+                        .to_string(),
+                ));
             }
             Some("message_start") => {
                 let u = &v["message"]["usage"];
@@ -300,26 +327,34 @@ impl Accumulator {
                 self.usage.cached_tokens = u["cache_read_input_tokens"].as_u64().unwrap_or(0);
             }
             Some("message_delta") => {
-                self.usage.output_tokens = v["usage"]["output_tokens"].as_u64().unwrap_or(self.usage.output_tokens);
+                self.usage.output_tokens = v["usage"]["output_tokens"]
+                    .as_u64()
+                    .unwrap_or(self.usage.output_tokens);
             }
             Some("content_block_start") => {
                 let b = &v["content_block"];
                 if b["type"] == "tool_use" {
-                    self.calls.insert(idx, RawCall {
-                        id: b["id"].as_str().unwrap_or_default().to_string(),
-                        name: b["name"].as_str().unwrap_or_default().to_string(),
-                        arguments: String::new(),
-                    });
+                    self.calls.insert(
+                        idx,
+                        RawCall {
+                            id: b["id"].as_str().unwrap_or_default().to_string(),
+                            name: b["name"].as_str().unwrap_or_default().to_string(),
+                            arguments: String::new(),
+                        },
+                    );
                 }
             }
             Some("content_block_delta") => {
                 let d = &v["delta"];
                 match d["type"].as_str() {
                     Some("text_delta") => self.text.push_str(d["text"].as_str().unwrap_or("")),
-                    Some("thinking_delta") => self.reasoning.push_str(d["thinking"].as_str().unwrap_or("")),
+                    Some("thinking_delta") => self
+                        .reasoning
+                        .push_str(d["thinking"].as_str().unwrap_or("")),
                     Some("input_json_delta") => {
                         if let Some(c) = self.calls.get_mut(&idx) {
-                            c.arguments.push_str(d["partial_json"].as_str().unwrap_or(""));
+                            c.arguments
+                                .push_str(d["partial_json"].as_str().unwrap_or(""));
                         }
                     }
                     _ => {}
@@ -334,7 +369,11 @@ impl Accumulator {
         let text = if self.reasoning.is_empty() {
             self.text
         } else {
-            format!("<think>\n{}\n</think>\n{}", self.reasoning.trim(), self.text)
+            format!(
+                "<think>\n{}\n</think>\n{}",
+                self.reasoning.trim(),
+                self.text
+            )
         };
         let mut calls: Vec<RawCall> = self.calls.into_values().collect();
         for (i, c) in calls.iter_mut().enumerate() {
@@ -342,7 +381,11 @@ impl Accumulator {
                 c.id = format!("call_{i}");
             }
         }
-        Reply { text, calls, usage: self.usage }
+        Reply {
+            text,
+            calls,
+            usage: self.usage,
+        }
     }
 }
 
@@ -363,7 +406,9 @@ impl WireClient {
     fn authorize(&self, rb: reqwest::RequestBuilder) -> reqwest::RequestBuilder {
         match (&self.endpoint.api_key, self.endpoint.wire) {
             (Some(k), WireKind::OpenAi) => rb.bearer_auth(k),
-            (Some(k), WireKind::Anthropic) => rb.header("x-api-key", k).header("anthropic-version", "2023-06-01"),
+            (Some(k), WireKind::Anthropic) => rb
+                .header("x-api-key", k)
+                .header("anthropic-version", "2023-06-01"),
             (None, WireKind::Anthropic) => rb.header("anthropic-version", "2023-06-01"),
             (None, WireKind::OpenAi) => rb,
         }
@@ -375,15 +420,31 @@ impl WireClient {
             WireKind::OpenAi => format!("{}/models", self.endpoint.base_url.trim_end_matches('/')),
             WireKind::Anthropic => self.endpoint.models_url(),
         };
-        let res = self.authorize(self.http.get(&url)).send().await.map_err(|e| HarnessError::Http(format!("{url}: {e}")))?;
-        let v: Value = res.json().await.map_err(|e| HarnessError::Decode(e.to_string()))?;
+        let res = self
+            .authorize(self.http.get(&url))
+            .send()
+            .await
+            .map_err(|e| HarnessError::Http(format!("{url}: {e}")))?;
+        let v: Value = res
+            .json()
+            .await
+            .map_err(|e| HarnessError::Decode(e.to_string()))?;
         v["data"][0]["id"]
             .as_str()
             .map(str::to_string)
-            .ok_or_else(|| HarnessError::Config(format!("{url} lists no models; load one or set ANVIL_LOCAL_MODEL")))
+            .ok_or_else(|| {
+                HarnessError::Config(format!(
+                    "{url} lists no models; load one or set ANVIL_LOCAL_MODEL"
+                ))
+            })
     }
 
-    pub async fn complete(&self, system: &str, tools: &[ToolSpec], msgs: &[Msg]) -> Result<Reply, HarnessError> {
+    pub async fn complete(
+        &self,
+        system: &str,
+        tools: &[ToolSpec],
+        msgs: &[Msg],
+    ) -> Result<Reply, HarnessError> {
         let body = build_request(&self.endpoint, system, tools, msgs);
         let url = self.endpoint.chat_url();
         let res = self
@@ -395,21 +456,30 @@ impl WireClient {
         let status = res.status();
         if !status.is_success() {
             let text = res.text().await.unwrap_or_default();
-            return Err(HarnessError::Status(status.as_u16(), text.chars().take(500).collect()));
+            return Err(HarnessError::Status(
+                status.as_u16(),
+                text.chars().take(500).collect(),
+            ));
         }
         let mut stream = res.bytes_stream();
         let (mut sse, mut acc) = (SseDecoder::default(), Accumulator::default());
         loop {
             let next = tokio::time::timeout(self.endpoint.idle_timeout, stream.next())
                 .await
-                .map_err(|_| HarnessError::Http(format!("no data from {url} for {:?}", self.endpoint.idle_timeout)))?;
+                .map_err(|_| {
+                    HarnessError::Http(format!(
+                        "no data from {url} for {:?}",
+                        self.endpoint.idle_timeout
+                    ))
+                })?;
             let Some(chunk) = next else { break };
             let chunk = chunk.map_err(|e| HarnessError::Http(e.to_string()))?;
             for data in sse.feed(&chunk) {
                 if data.trim() == "[DONE]" {
                     continue;
                 }
-                let v: Value = serde_json::from_str(&data).map_err(|e| HarnessError::Decode(format!("{e}: {data}")))?;
+                let v: Value = serde_json::from_str(&data)
+                    .map_err(|e| HarnessError::Decode(format!("{e}: {data}")))?;
                 match self.endpoint.wire {
                     WireKind::OpenAi => acc.feed_openai(&v)?,
                     WireKind::Anthropic => acc.feed_anthropic(&v)?,
@@ -437,42 +507,88 @@ mod tests {
     }
 
     fn spec(name: &str) -> ToolSpec {
-        ToolSpec { name: name.into(), description: "d".into(), parameters: json!({"type":"object"}) }
+        ToolSpec {
+            name: name.into(),
+            description: "d".into(),
+            parameters: json!({"type":"object"}),
+        }
     }
 
     #[test]
     fn urls_follow_each_wire_convention() {
-        assert_eq!(ep(WireKind::OpenAi, "http://h:1234/v1/").chat_url(), "http://h:1234/v1/chat/completions");
-        assert_eq!(ep(WireKind::Anthropic, "http://h:11434").chat_url(), "http://h:11434/v1/messages");
-        assert_eq!(ep(WireKind::Anthropic, "http://h:11434/v1").chat_url(), "http://h:11434/v1/messages");
+        assert_eq!(
+            ep(WireKind::OpenAi, "http://h:1234/v1/").chat_url(),
+            "http://h:1234/v1/chat/completions"
+        );
+        assert_eq!(
+            ep(WireKind::Anthropic, "http://h:11434").chat_url(),
+            "http://h:11434/v1/messages"
+        );
+        assert_eq!(
+            ep(WireKind::Anthropic, "http://h:11434/v1").chat_url(),
+            "http://h:11434/v1/messages"
+        );
     }
 
     #[test]
     fn tools_are_sorted_and_ollama_gets_num_ctx() {
         let tools = [spec("write_file"), spec("finish_task"), spec("read_file")];
-        let body = build_request(&ep(WireKind::OpenAi, "http://127.0.0.1:11434/v1"), "sys", &tools, &[]);
-        let names: Vec<_> = body["tools"].as_array().unwrap().iter().map(|t| t["function"]["name"].as_str().unwrap()).collect();
+        let body = build_request(
+            &ep(WireKind::OpenAi, "http://127.0.0.1:11434/v1"),
+            "sys",
+            &tools,
+            &[],
+        );
+        let names: Vec<_> = body["tools"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|t| t["function"]["name"].as_str().unwrap())
+            .collect();
         assert_eq!(names, ["finish_task", "read_file", "write_file"]);
         assert_eq!(body["options"]["num_ctx"], 65536);
         let mut custom = ep(WireKind::OpenAi, "http://127.0.0.1:11434/v1");
         custom.num_ctx = Some(8192);
-        assert_eq!(build_request(&custom, "s", &[], &[])["options"]["num_ctx"], 8192);
-        assert!(build_request(&ep(WireKind::OpenAi, "http://h:1234/v1"), "s", &[], &[]).get("options").is_none());
+        assert_eq!(
+            build_request(&custom, "s", &[], &[])["options"]["num_ctx"],
+            8192
+        );
+        assert!(
+            build_request(&ep(WireKind::OpenAi, "http://h:1234/v1"), "s", &[], &[])
+                .get("options")
+                .is_none()
+        );
     }
 
     #[test]
     fn history_serializes_identically_when_appended_to() {
-        let call = ToolCallRecord { id: "c1".into(), name: "read_file".into(), args: json!({"path":"a.rs"}) };
+        let call = ToolCallRecord {
+            id: "c1".into(),
+            name: "read_file".into(),
+            args: json!({"path":"a.rs"}),
+        };
         let mut msgs = vec![
             Msg::User("task".into()),
-            Msg::Assistant { text: "<think>x</think>".into(), calls: vec![call] },
-            Msg::Tool { call_id: "c1".into(), content: "1#AA| fn a() {}".into() },
+            Msg::Assistant {
+                text: "<think>x</think>".into(),
+                calls: vec![call],
+            },
+            Msg::Tool {
+                call_id: "c1".into(),
+                content: "1#AA| fn a() {}".into(),
+            },
         ];
         for wire in [WireKind::OpenAi, WireKind::Anthropic] {
             let e = ep(wire, "http://h/v1");
-            let before = build_request(&e, "sys", &[spec("read_file")], &msgs)["messages"].as_array().unwrap().clone();
+            let before = build_request(&e, "sys", &[spec("read_file")], &msgs)["messages"]
+                .as_array()
+                .unwrap()
+                .clone();
             msgs.push(Msg::User("more".into()));
-            let after = build_request(&e, "sys", &[spec("read_file")], &msgs)["messages"].as_array().unwrap().clone();
+            let after = build_request(&e, "sys", &[spec("read_file")], &msgs)["messages"]
+                .as_array()
+                .unwrap()
+                .clone();
             msgs.pop();
             assert_eq!(after[..before.len()], before[..], "{wire:?}");
         }
@@ -485,12 +601,26 @@ mod tests {
             Msg::Assistant {
                 text: String::new(),
                 calls: vec![
-                    ToolCallRecord { id: "a".into(), name: "x".into(), args: json!({}) },
-                    ToolCallRecord { id: "b".into(), name: "y".into(), args: json!({}) },
+                    ToolCallRecord {
+                        id: "a".into(),
+                        name: "x".into(),
+                        args: json!({}),
+                    },
+                    ToolCallRecord {
+                        id: "b".into(),
+                        name: "y".into(),
+                        args: json!({}),
+                    },
                 ],
             },
-            Msg::Tool { call_id: "a".into(), content: "ra".into() },
-            Msg::Tool { call_id: "b".into(), content: "rb".into() },
+            Msg::Tool {
+                call_id: "a".into(),
+                content: "ra".into(),
+            },
+            Msg::Tool {
+                call_id: "b".into(),
+                content: "rb".into(),
+            },
         ];
         let body = build_request(&ep(WireKind::Anthropic, "http://h"), "sys", &[], &msgs);
         let m = body["messages"].as_array().unwrap();
@@ -504,7 +634,10 @@ mod tests {
     fn sse_decoder_handles_split_chunks_and_crlf() {
         let mut d = SseDecoder::default();
         assert!(d.feed(b"event: x\r\ndata: {\"a\"").is_empty());
-        assert_eq!(d.feed(b":1}\r\n\r\ndata: [DONE]\n\n"), ["{\"a\":1}", "[DONE]"]);
+        assert_eq!(
+            d.feed(b":1}\r\n\r\ndata: [DONE]\n\n"),
+            ["{\"a\":1}", "[DONE]"]
+        );
         // A multi-byte character split across chunks survives.
         let bytes = "data: héllo\n\n".as_bytes();
         let mut d = SseDecoder::default();
@@ -526,8 +659,22 @@ mod tests {
         }
         let r = a.finish();
         assert_eq!(r.text, "<think>\nhmm\n</think>\nHello");
-        assert_eq!(r.calls, [RawCall { id: "c9".into(), name: "read_file".into(), arguments: "{\"path\":\"a\"}".into() }]);
-        assert_eq!(r.usage, Usage { input_tokens: 10, output_tokens: 4, cached_tokens: 6 });
+        assert_eq!(
+            r.calls,
+            [RawCall {
+                id: "c9".into(),
+                name: "read_file".into(),
+                arguments: "{\"path\":\"a\"}".into()
+            }]
+        );
+        assert_eq!(
+            r.usage,
+            Usage {
+                input_tokens: 10,
+                output_tokens: 4,
+                cached_tokens: 6
+            }
+        );
     }
 
     #[test]
@@ -547,7 +694,18 @@ mod tests {
         let r = a.finish();
         assert_eq!(r.text, "ok");
         assert_eq!(r.calls[0].arguments, "{\"summary\":\"done\"}");
-        assert_eq!(r.usage, Usage { input_tokens: 7, output_tokens: 3, cached_tokens: 5 });
-        assert!(Accumulator::default().feed_anthropic(&json!({"type":"error","error":{"message":"overloaded"}})).is_err());
+        assert_eq!(
+            r.usage,
+            Usage {
+                input_tokens: 7,
+                output_tokens: 3,
+                cached_tokens: 5
+            }
+        );
+        assert!(
+            Accumulator::default()
+                .feed_anthropic(&json!({"type":"error","error":{"message":"overloaded"}}))
+                .is_err()
+        );
     }
 }

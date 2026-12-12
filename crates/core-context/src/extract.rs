@@ -44,7 +44,10 @@ impl Lang {
 /// references everything and is referenced by nothing.
 pub fn is_test_path(path: &Path) -> bool {
     let dir_hit = path.components().any(|c| {
-        matches!(c.as_os_str().to_str(), Some("tests" | "__tests__" | "testdata"))
+        matches!(
+            c.as_os_str().to_str(),
+            Some("tests" | "__tests__" | "testdata")
+        )
     });
     let name = path.file_name().and_then(|n| n.to_str()).unwrap_or("");
     dir_hit
@@ -148,7 +151,9 @@ impl<'a> Walk<'a> {
         let kind = node.kind();
         if self.lang == Lang::Rust
             && kind == "mod_item"
-            && node.child_by_field_name("name").is_some_and(|n| self.text(n) == "tests")
+            && node
+                .child_by_field_name("name")
+                .is_some_and(|n| self.text(n) == "tests")
         {
             return;
         }
@@ -172,7 +177,10 @@ impl<'a> Walk<'a> {
         } else if !inside_fn && kind == "variable_declarator" {
             // `const f = () => {}` / `const f = function () {}`
             let is_fn_value = node.child_by_field_name("value").is_some_and(|v| {
-                matches!(v.kind(), "arrow_function" | "function_expression" | "function")
+                matches!(
+                    v.kind(),
+                    "arrow_function" | "function_expression" | "function"
+                )
             });
             if is_fn_value {
                 self.record(node, "function", depth);
@@ -230,7 +238,11 @@ pub fn extract(lang: Lang, source: &str) -> Option<FileSymbols> {
     let mut parser = Parser::new();
     parser.set_language(&lang.grammar()).ok()?;
     let tree = parser.parse(source, None)?;
-    let mut walk = Walk { lang, src: source, out: FileSymbols::default() };
+    let mut walk = Walk {
+        lang,
+        src: source,
+        out: FileSymbols::default(),
+    };
     walk.visit(tree.root_node(), 0, false, 0);
     Some(walk.out)
 }
@@ -240,7 +252,12 @@ mod tests {
     use super::*;
 
     fn defs(lang: Lang, src: &str) -> Vec<(String, &'static str, usize)> {
-        extract(lang, src).unwrap().defs.into_iter().map(|d| (d.name, d.kind, d.depth)).collect()
+        extract(lang, src)
+            .unwrap()
+            .defs
+            .into_iter()
+            .map(|d| (d.name, d.kind, d.depth))
+            .collect()
     }
 
     #[test]
@@ -270,11 +287,21 @@ mod tests {
         let names: Vec<_> = got.iter().map(|d| (d.0.as_str(), d.1)).collect();
         assert_eq!(
             names,
-            [("A", "class"), ("run", "method"), ("B", "interface"), ("C", "type"), ("f", "function"), ("g", "function")]
+            [
+                ("A", "class"),
+                ("run", "method"),
+                ("B", "interface"),
+                ("C", "type"),
+                ("f", "function"),
+                ("g", "function")
+            ]
         );
         let js = "class K { m() {} }\nfunction h() {}\n";
         assert_eq!(defs(Lang::JavaScript, js).len(), 3);
-        assert_eq!(defs(Lang::Tsx, "export function App() { return <div/>; }\n").len(), 1);
+        assert_eq!(
+            defs(Lang::Tsx, "export function App() { return <div/>; }\n").len(),
+            1
+        );
     }
 
     #[test]
@@ -282,7 +309,11 @@ mod tests {
         let py = "@dec\ndef top():\n    def nested():\n        pass\nclass C:\n    def m(self):\n        pass\n";
         assert_eq!(
             defs(Lang::Python, py),
-            [("top".into(), "def", 0), ("C".into(), "class", 0), ("m".into(), "def", 1)]
+            [
+                ("top".into(), "def", 0),
+                ("C".into(), "class", 0),
+                ("m".into(), "def", 1)
+            ]
         );
         let go = "package p\ntype S struct{}\nfunc (s S) M() {}\nfunc F() {}\n";
         let got: Vec<_> = defs(Lang::Go, go).into_iter().map(|d| d.0).collect();
@@ -300,13 +331,21 @@ mod tests {
         let src = "pub fn long(\n    a: u32,\n    b: u32,\n) -> u32 {\n    a + b\n}\n#[cfg(test)]\nmod tests { fn hidden_case() {} }\n";
         let sym = extract(Lang::Rust, src).unwrap();
         assert_eq!(sym.defs.len(), 1);
-        assert_eq!(sym.defs[0].signature, "pub fn long( a: u32, b: u32, ) -> u32");
+        assert_eq!(
+            sym.defs[0].signature,
+            "pub fn long( a: u32, b: u32, ) -> u32"
+        );
         assert!(!sym.refs.contains_key("hidden_case"));
     }
 
     #[test]
     fn test_paths_are_recognised() {
-        for p in ["crates/x/tests/a.rs", "pkg/a_test.go", "web/a.test.tsx", "py/test_a.py"] {
+        for p in [
+            "crates/x/tests/a.rs",
+            "pkg/a_test.go",
+            "web/a.test.tsx",
+            "py/test_a.py",
+        ] {
             assert!(is_test_path(Path::new(p)), "{p}");
         }
         assert!(!is_test_path(Path::new("src/contest.rs")));

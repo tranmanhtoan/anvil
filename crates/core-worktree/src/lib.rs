@@ -130,7 +130,11 @@ impl ShadowGit {
     }
 
     /// Lists changed file paths between two shadow checkpoints.
-    pub fn changed_files(&self, from_sha: &str, to_sha: Option<&str>) -> WorktreeResult<Vec<String>> {
+    pub fn changed_files(
+        &self,
+        from_sha: &str,
+        to_sha: Option<&str>,
+    ) -> WorktreeResult<Vec<String>> {
         let out = match to_sha {
             Some(to) => self.shadow_git(&["diff", "--name-only", from_sha, to])?,
             None => self.shadow_git(&["diff", "--name-only", from_sha, "HEAD"])?,
@@ -176,7 +180,11 @@ impl WorktreeManager {
 
     /// Creates a fresh isolated git worktree + paired Shadow-Git checkpoint store
     /// outside the user's repository (`<data_root>/worktrees/<id>`).
-    pub fn allocate(&self, repo_root: &Path, base_ref: Option<&str>) -> WorktreeResult<LeaseWorktree> {
+    pub fn allocate(
+        &self,
+        repo_root: &Path,
+        base_ref: Option<&str>,
+    ) -> WorktreeResult<LeaseWorktree> {
         let check = run_git(Some(repo_root), &["rev-parse", "--is-inside-work-tree"]);
         if check.is_err() {
             return Err(WorktreeError::NotAGitRepo(repo_root.to_path_buf()));
@@ -218,8 +226,15 @@ impl WorktreeManager {
     }
 
     /// Opens the Shadow-Git store for an existing worktree ID & path.
-    pub fn open_shadow(&self, worktree_id: &str, worktree_path: PathBuf) -> WorktreeResult<ShadowGit> {
-        let shadow_dir = self.data_root.join("shadows").join(format!("{worktree_id}.git"));
+    pub fn open_shadow(
+        &self,
+        worktree_id: &str,
+        worktree_path: PathBuf,
+    ) -> WorktreeResult<ShadowGit> {
+        let shadow_dir = self
+            .data_root
+            .join("shadows")
+            .join(format!("{worktree_id}.git"));
         ShadowGit::init(shadow_dir, worktree_path)
     }
 
@@ -267,7 +282,12 @@ impl WorktreeManager {
         let branch = run_git(Some(worktree_path), &["rev-parse", "--abbrev-ref", "HEAD"]).ok();
         let _ = run_git(
             Some(repo_root),
-            &["worktree", "remove", "--force", worktree_path.to_str().unwrap_or("")],
+            &[
+                "worktree",
+                "remove",
+                "--force",
+                worktree_path.to_str().unwrap_or(""),
+            ],
         );
         if let Some(b) = branch.filter(|b| b.starts_with("anvil/")) {
             let _ = run_git(Some(repo_root), &["branch", "-D", &b]);
@@ -291,7 +311,14 @@ impl WorktreeManager {
         run_git(Some(worktree_path), &["add", "--intent-to-add", "."])?;
         let patch = git_raw(
             worktree_path,
-            &["-c", "core.quotepath=false", "diff", "--binary", "--no-color", &base],
+            &[
+                "-c",
+                "core.quotepath=false",
+                "diff",
+                "--binary",
+                "--no-color",
+                &base,
+            ],
         )?;
         let files = run_git(
             Some(worktree_path),
@@ -309,7 +336,10 @@ impl WorktreeManager {
     // Verified on Windows with `core.autocrlf=true` (CRLF checkout, LF patch). Repos with
     // unusual `.gitattributes` eol rules are untested; add `--3way` if they reject patches.
     pub fn apply_to_root(&self, repo_root: &Path, patch: &[u8]) -> WorktreeResult<()> {
-        let dirty = run_git(Some(repo_root), &["status", "--porcelain", "--untracked-files=no"])?;
+        let dirty = run_git(
+            Some(repo_root),
+            &["status", "--porcelain", "--untracked-files=no"],
+        )?;
         if !dirty.is_empty() {
             return Err(WorktreeError::DirtyRoot(repo_root.to_path_buf()));
         }
@@ -320,7 +350,12 @@ impl WorktreeManager {
         fs::write(&file, patch)?;
         let res = run_git(
             Some(repo_root),
-            &["apply", "--binary", "--whitespace=nowarn", file.to_str().unwrap_or("")],
+            &[
+                "apply",
+                "--binary",
+                "--whitespace=nowarn",
+                file.to_str().unwrap_or(""),
+            ],
         );
         let _ = fs::remove_file(&file);
         res.map(|_| ())
@@ -348,40 +383,57 @@ mod tests {
         init_sample_repo(repo_dir.path());
 
         let mgr = WorktreeManager::new(data_dir.path());
-        let lease = mgr.allocate(repo_dir.path(), Some("main")).expect("allocate");
+        let lease = mgr
+            .allocate(repo_dir.path(), Some("main"))
+            .expect("allocate");
 
         // Mutate worktree and snapshot turn 1
         fs::write(lease.path.join("hello.txt"), "v2\n").unwrap();
         fs::write(lease.path.join("extra.txt"), "new file\n").unwrap();
         let sha_t1 = lease.shadow.snapshot("turn-1").expect("snapshot t1");
 
-        let changed = lease.shadow.changed_files(&lease.initial_sha, Some(&sha_t1)).unwrap();
+        let changed = lease
+            .shadow
+            .changed_files(&lease.initial_sha, Some(&sha_t1))
+            .unwrap();
         assert!(changed.contains(&"hello.txt".to_string()));
         assert!(changed.contains(&"extra.txt".to_string()));
 
         // Rewind to initial_sha -> v1 restored and extra.txt cleaned
         let sha_restored = lease.shadow.restore(&lease.initial_sha).expect("restore");
-        assert_eq!(fs::read_to_string(lease.path.join("hello.txt")).unwrap(), "v1\n");
+        assert_eq!(
+            fs::read_to_string(lease.path.join("hello.txt")).unwrap(),
+            "v1\n"
+        );
         assert!(!lease.path.join("extra.txt").exists());
         assert_ne!(sha_restored, sha_t1);
 
         // Roll forward back to turn 1!
         lease.shadow.restore(&sha_t1).expect("roll forward");
-        assert_eq!(fs::read_to_string(lease.path.join("hello.txt")).unwrap(), "v2\n");
+        assert_eq!(
+            fs::read_to_string(lease.path.join("hello.txt")).unwrap(),
+            "v2\n"
+        );
         assert!(lease.path.join("extra.txt").exists());
 
         // Fork from turn 1 into a sibling worktree
         let forked = mgr
             .fork_from_shadow(repo_dir.path(), &lease.shadow, &sha_t1)
             .expect("fork");
-        assert_eq!(fs::read_to_string(forked.path.join("hello.txt")).unwrap(), "v2\n");
+        assert_eq!(
+            fs::read_to_string(forked.path.join("hello.txt")).unwrap(),
+            "v2\n"
+        );
         assert_eq!(
             fs::read_to_string(forked.path.join("extra.txt")).unwrap(),
             "new file\n"
         );
 
         // User's main repo remained untouched!
-        assert_eq!(fs::read_to_string(repo_dir.path().join("hello.txt")).unwrap(), "v1\n");
+        assert_eq!(
+            fs::read_to_string(repo_dir.path().join("hello.txt")).unwrap(),
+            "v1\n"
+        );
         assert!(!repo_dir.path().join("extra.txt").exists());
     }
 
@@ -409,21 +461,44 @@ mod tests {
 
         // Dirty tracked file in the user's repo blocks the apply and changes nothing.
         fs::write(repo.path().join("hello.txt"), "local edit\n").unwrap();
-        assert!(matches!(mgr.apply_to_root(repo.path(), &patch), Err(WorktreeError::DirtyRoot(_))));
+        assert!(matches!(
+            mgr.apply_to_root(repo.path(), &patch),
+            Err(WorktreeError::DirtyRoot(_))
+        ));
         run_git(Some(repo.path()), &["checkout", "--", "hello.txt"]).unwrap();
 
         mgr.apply_to_root(repo.path(), &patch).unwrap();
-        assert_eq!(fs::read_to_string(repo.path().join("hello.txt")).unwrap(), "v2\n");
-        assert_eq!(fs::read_to_string(repo.path().join("src/new.rs")).unwrap(), "fn x() {}\n");
-        assert_eq!(fs::read(repo.path().join("bin.dat")).unwrap(), [0u8, 159, 146, 150]);
+        assert_eq!(
+            fs::read_to_string(repo.path().join("hello.txt")).unwrap(),
+            "v2\n"
+        );
+        assert_eq!(
+            fs::read_to_string(repo.path().join("src/new.rs")).unwrap(),
+            "fn x() {}\n"
+        );
+        assert_eq!(
+            fs::read(repo.path().join("bin.dat")).unwrap(),
+            [0u8, 159, 146, 150]
+        );
         assert!(!repo.path().join("gone.txt").exists());
         // No commit, no index change: HEAD unchanged, new files untracked.
-        assert_eq!(run_git(Some(repo.path()), &["rev-parse", "HEAD"]).unwrap(), head);
-        assert!(run_git(Some(repo.path()), &["diff", "--cached", "--name-only"]).unwrap().is_empty());
+        assert_eq!(
+            run_git(Some(repo.path()), &["rev-parse", "HEAD"]).unwrap(),
+            head
+        );
+        assert!(
+            run_git(Some(repo.path()), &["diff", "--cached", "--name-only"])
+                .unwrap()
+                .is_empty()
+        );
 
         mgr.remove(repo.path(), &lease.path).unwrap();
         assert!(!lease.path.exists());
-        assert!(run_git(Some(repo.path()), &["branch", "--list", "anvil/*"]).unwrap().is_empty());
+        assert!(
+            run_git(Some(repo.path()), &["branch", "--list", "anvil/*"])
+                .unwrap()
+                .is_empty()
+        );
         assert!(!lease.shadow.shadow_dir().exists());
     }
 }

@@ -28,9 +28,18 @@ impl<'a> Doc<'a> {
     fn parse(content: &'a str) -> Self {
         let trailing_newline = content.ends_with('\n');
         let body = content.strip_suffix('\n').unwrap_or(content);
-        let lines: Vec<&str> =
-            if content.is_empty() { Vec::new() } else { body.split('\n').map(|l| l.strip_suffix('\r').unwrap_or(l)).collect() };
-        Self { lines, crlf: content.contains("\r\n"), trailing_newline }
+        let lines: Vec<&str> = if content.is_empty() {
+            Vec::new()
+        } else {
+            body.split('\n')
+                .map(|l| l.strip_suffix('\r').unwrap_or(l))
+                .collect()
+        };
+        Self {
+            lines,
+            crlf: content.contains("\r\n"),
+            trailing_newline,
+        }
     }
 
     fn render(&self, lines: &[String]) -> String {
@@ -71,8 +80,15 @@ pub enum EditError {
     Backwards(usize, usize),
     #[error("edits overlap at line {0}; merge them into one edit")]
     Overlap(usize),
-    #[error("stale anchor {anchor}: line {line} {what}. Nothing was changed. Current lines around it:\n{window}")]
-    Stale { anchor: String, line: usize, what: String, window: String },
+    #[error(
+        "stale anchor {anchor}: line {line} {what}. Nothing was changed. Current lines around it:\n{window}"
+    )]
+    Stale {
+        anchor: String,
+        line: usize,
+        what: String,
+        window: String,
+    },
 }
 
 fn parse_anchor(raw: &str) -> Result<(usize, String), EditError> {
@@ -81,7 +97,9 @@ fn parse_anchor(raw: &str) -> Result<(usize, String), EditError> {
     let token = raw.trim().split(['|', ' ']).next().unwrap_or("");
     let (n, h) = token.split_once('#').ok_or_else(bad)?;
     let line: usize = n.parse().map_err(|_| bad())?;
-    let valid = h.len() == 2 && h.bytes().all(|b| ALPHABET.contains(&b.to_ascii_uppercase()));
+    let valid = h.len() == 2
+        && h.bytes()
+            .all(|b| ALPHABET.contains(&b.to_ascii_uppercase()));
     if line == 0 || !valid {
         return Err(bad());
     }
@@ -91,12 +109,15 @@ fn parse_anchor(raw: &str) -> Result<(usize, String), EditError> {
 /// Drops `N#HH| ` prefixes the model copied into its replacement text.
 fn strip_prefixes(new_content: &str) -> String {
     let prefixed = |l: &str| {
-        l.split_once("| ").is_some_and(|(a, _)| parse_anchor(a).is_ok() && a.contains('#'))
+        l.split_once("| ")
+            .is_some_and(|(a, _)| parse_anchor(a).is_ok() && a.contains('#'))
     };
     let non_empty: Vec<&str> = new_content.lines().filter(|l| !l.is_empty()).collect();
     if !non_empty.is_empty() && non_empty.iter().all(|l| prefixed(l)) {
-        let kept: Vec<&str> =
-            new_content.lines().map(|l| l.split_once("| ").map_or(l, |(_, rest)| rest)).collect();
+        let kept: Vec<&str> = new_content
+            .lines()
+            .map(|l| l.split_once("| ").map_or(l, |(_, rest)| rest))
+            .collect();
         let mut s = kept.join("\n");
         if new_content.ends_with('\n') {
             s.push('\n');
@@ -130,8 +151,13 @@ fn check(doc: &Doc<'_>, raw: &str) -> Result<usize, EditError> {
         window: window_around(doc, line),
     };
     match doc.lines.get(line - 1) {
-        None => Err(stale(format!("is past the end of the file ({} lines)", doc.lines.len()))),
-        Some(l) if line_hash(l) != hash => Err(stale(format!("changed (its hash is now {})", line_hash(l)))),
+        None => Err(stale(format!(
+            "is past the end of the file ({} lines)",
+            doc.lines.len()
+        ))),
+        Some(l) if line_hash(l) != hash => {
+            Err(stale(format!("changed (its hash is now {})", line_hash(l))))
+        }
         Some(_) => Ok(line),
     }
 }
@@ -176,7 +202,11 @@ mod tests {
     use super::*;
 
     fn edit(start: &str, end: &str, new: &str) -> Edit {
-        Edit { start_anchor: start.into(), end_anchor: end.into(), new_content: new.into() }
+        Edit {
+            start_anchor: start.into(),
+            end_anchor: end.into(),
+            new_content: new.into(),
+        }
     }
 
     fn anchor(content: &str, line: usize) -> String {
@@ -200,7 +230,10 @@ mod tests {
         let src = "a\nb\nc\nd\n";
         let out = apply_edits(
             src,
-            &[edit(&anchor(src, 2), &anchor(src, 3), "B\nB2\nB3"), edit(&anchor(src, 1), &anchor(src, 1), "a\nnew")],
+            &[
+                edit(&anchor(src, 2), &anchor(src, 3), "B\nB2\nB3"),
+                edit(&anchor(src, 1), &anchor(src, 1), "a\nnew"),
+            ],
         )
         .unwrap();
         assert_eq!(out, "a\nnew\nB\nB2\nB3\nd\n");
@@ -214,9 +247,14 @@ mod tests {
         let a = anchor(&before, 10);
         let after = before.replace("line 10\n", "line TEN\n");
         let err = apply_edits(&after, &[edit(&a, &a, "x")]).unwrap_err();
-        let EditError::Stale { line, window, .. } = &err else { panic!("{err:?}") };
+        let EditError::Stale { line, window, .. } = &err else {
+            panic!("{err:?}")
+        };
         assert_eq!(*line, 10);
-        assert!(window.starts_with("5#") && window.ends_with("| line 15"), "{window}");
+        assert!(
+            window.starts_with("5#") && window.ends_with("| line 15"),
+            "{window}"
+        );
         assert!(window.contains("| line TEN"));
         assert_eq!(window.lines().count(), 11);
         // A second valid edit in the same call must not be applied either.
@@ -228,10 +266,22 @@ mod tests {
     fn rejects_overlap_backwards_and_malformed() {
         let src = "a\nb\nc\n";
         let (a1, a2, a3) = (anchor(src, 1), anchor(src, 2), anchor(src, 3));
-        assert!(matches!(apply_edits(src, &[edit(&a1, &a2, "x"), edit(&a2, &a3, "y")]), Err(EditError::Overlap(2))));
-        assert!(matches!(apply_edits(src, &[edit(&a3, &a1, "x")]), Err(EditError::Backwards(3, 1))));
-        assert!(matches!(apply_edits(src, &[edit("nope", &a1, "x")]), Err(EditError::Malformed(_))));
-        assert!(matches!(apply_edits(src, &[edit("99#AA", "99#AA", "x")]), Err(EditError::Stale { .. })));
+        assert!(matches!(
+            apply_edits(src, &[edit(&a1, &a2, "x"), edit(&a2, &a3, "y")]),
+            Err(EditError::Overlap(2))
+        ));
+        assert!(matches!(
+            apply_edits(src, &[edit(&a3, &a1, "x")]),
+            Err(EditError::Backwards(3, 1))
+        ));
+        assert!(matches!(
+            apply_edits(src, &[edit("nope", &a1, "x")]),
+            Err(EditError::Malformed(_))
+        ));
+        assert!(matches!(
+            apply_edits(src, &[edit("99#AA", "99#AA", "x")]),
+            Err(EditError::Stale { .. })
+        ));
     }
 
     #[test]
@@ -246,6 +296,9 @@ mod tests {
         let src = "fn a() {}\nfn b() {}\n";
         let full = format!("{}| fn a() {{}}", anchor(src, 1));
         let new = format!("1#{}| fn a2() {{}}", line_hash("fn a2() {}"));
-        assert_eq!(apply_edits(src, &[edit(&full, &anchor(src, 1), &new)]).unwrap(), "fn a2() {}\nfn b() {}\n");
+        assert_eq!(
+            apply_edits(src, &[edit(&full, &anchor(src, 1), &new)]).unwrap(),
+            "fn a2() {}\nfn b() {}\n"
+        );
     }
 }

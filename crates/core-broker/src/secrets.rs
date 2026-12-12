@@ -23,7 +23,10 @@ impl fmt::Debug for MemorySecretStore {
 
 impl SecretStore for MemorySecretStore {
     fn set(&self, name: &str, value: &str) -> Result<(), String> {
-        self.0.lock().map_err(|e| e.to_string())?.insert(name.into(), value.into());
+        self.0
+            .lock()
+            .map_err(|e| e.to_string())?
+            .insert(name.into(), value.into());
         Ok(())
     }
     fn get(&self, name: &str) -> Result<Option<String>, String> {

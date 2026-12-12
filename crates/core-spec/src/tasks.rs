@@ -50,14 +50,22 @@ pub fn parse_tasks(md: &str) -> Result<Vec<SpecTask>, SpecError> {
                 depends_on.push(dep.clone());
             }
         }
-        tasks.push(SpecTask { key, title, done, depends_on, section: section.clone() });
+        tasks.push(SpecTask {
+            key,
+            title,
+            done,
+            depends_on,
+            section: section.clone(),
+        });
     }
     Ok(tasks)
 }
 
 /// `- [x] rest` -> `(true, "rest")`.
 fn checkbox(line: &str) -> Option<(bool, &str)> {
-    let rest = line.strip_prefix("- [").or_else(|| line.strip_prefix("* ["))?;
+    let rest = line
+        .strip_prefix("- [")
+        .or_else(|| line.strip_prefix("* ["))?;
     let mut chars = rest.chars();
     let mark = chars.next()?;
     if chars.next()? != ']' {
@@ -92,7 +100,11 @@ pub(crate) fn extract_deps(text: &str) -> (String, Vec<String>) {
     let Some(idx) = text.find(MARK) else {
         return (text.trim().to_string(), Vec::new());
     };
-    let title = text[..idx].trim().trim_end_matches(['[', '(']).trim_end().to_string();
+    let title = text[..idx]
+        .trim()
+        .trim_end_matches(['[', '('])
+        .trim_end()
+        .to_string();
     let after = text[idx + MARK.len()..].trim_start_matches([':', ' ', '\t']);
     let list = match after.strip_prefix('[') {
         Some(inner) => inner.split(']').next().unwrap_or(inner),
@@ -124,7 +136,10 @@ mod tests {
 ";
         let t = parse_tasks(md).unwrap();
         assert_eq!(t.len(), 4);
-        assert_eq!((t[0].key.as_str(), t[0].title.as_str(), t[0].done), ("1.1", "Scaffold", true));
+        assert_eq!(
+            (t[0].key.as_str(), t[0].title.as_str(), t[0].done),
+            ("1.1", "Scaffold", true)
+        );
         assert_eq!(t[1].depends_on, vec!["1.1"]);
         assert_eq!(t[1].title, "Models");
         assert_eq!(t[2].depends_on, vec!["1.1", "1.2"]);

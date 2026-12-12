@@ -96,4 +96,3 @@ pub enum AgUiFrame {
         ts: DateTime<Utc>,
     },
 }
-

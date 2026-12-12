@@ -31,7 +31,9 @@ async fn resolve_project(state: &AppState, r: &SpecProjectRef) -> Result<Project
     }
     match &r.root_path {
         Some(path) => ux::project_for_root(state, path).await,
-        None => Err(ApiError::BadRequest("project_id or root_path is required".into())),
+        None => Err(ApiError::BadRequest(
+            "project_id or root_path is required".into(),
+        )),
     }
 }
 
@@ -47,7 +49,9 @@ fn stored_states(state: &AppState, project_id: &str) -> Result<StoredStates, Api
 /// A ticked checkbox in `tasks.md` finishes a task that is not running or verifying.
 fn effective_state(stored: Option<&SpecWaveTask>, ticked: bool) -> SpecWaveState {
     match stored.map(|s| s.state) {
-        None | Some(SpecWaveState::Pending | SpecWaveState::Blocked) if ticked => SpecWaveState::Done,
+        None | Some(SpecWaveState::Pending | SpecWaveState::Blocked) if ticked => {
+            SpecWaveState::Done
+        }
         None => SpecWaveState::Pending,
         Some(s) => s,
     }
@@ -63,7 +67,9 @@ fn sync_spec(
     for task in &spec.tasks {
         let old = stored.get(&(spec.spec_path.clone(), task.key.clone()));
         state.store.upsert_spec_wave(&SpecWaveTask {
-            id: old.map(|o| o.id.clone()).unwrap_or_else(|| uuid::Uuid::new_v4().to_string()),
+            id: old
+                .map(|o| o.id.clone())
+                .unwrap_or_else(|| uuid::Uuid::new_v4().to_string()),
             project_id: project_id.to_string(),
             spec_path: spec.spec_path.clone(),
             task_key: task.key.clone(),
@@ -108,7 +114,11 @@ fn view(spec: &anvil_spec::Spec, stored: &StoredStates) -> SpecView {
     }
 }
 
-async fn specs_response(state: &AppState, r: &SpecProjectRef, sync: bool) -> Result<SpecsResponse, ApiError> {
+async fn specs_response(
+    state: &AppState,
+    r: &SpecProjectRef,
+    sync: bool,
+) -> Result<SpecsResponse, ApiError> {
     let project = resolve_project(state, r).await?;
     let report = anvil_spec::scan(Path::new(&project.root_path));
     let stored = stored_states(state, &project.id)?;
@@ -123,7 +133,10 @@ async fn specs_response(state: &AppState, r: &SpecProjectRef, sync: bool) -> Res
         issues: report
             .issues
             .into_iter()
-            .map(|i| SpecIssueView { spec_id: i.spec_id, message: i.message })
+            .map(|i| SpecIssueView {
+                spec_id: i.spec_id,
+                message: i.message,
+            })
             .collect(),
     })
 }
@@ -154,7 +167,9 @@ impl RunGuard {
     fn acquire(state: &AppState, key: String) -> Result<Self, ApiError> {
         let set = state.spec_runs.clone();
         if !set.lock().expect("spec_runs lock").insert(key.clone()) {
-            return Err(ApiError::Conflict("a wave of this spec is already running".into()));
+            return Err(ApiError::Conflict(
+                "a wave of this spec is already running".into(),
+            ));
         }
         Ok(Self { set, key })
     }
@@ -173,20 +188,36 @@ pub(crate) async fn run_wave(
     Json(req): Json<RunWaveRequest>,
 ) -> Result<Json<RunWaveResponse>, ApiError> {
     if state.adapters.get(&req.engine_id).is_none() {
-        return Err(ApiError::BadRequest(format!("unknown engine '{}'", req.engine_id)));
+        return Err(ApiError::BadRequest(format!(
+            "unknown engine '{}'",
+            req.engine_id
+        )));
     }
     let project = resolve_project(&state, &req.project).await?;
     let report = anvil_spec::scan(Path::new(&project.root_path));
     if let Some(issue) = report.issues.iter().find(|i| i.spec_id == spec_id) {
-        return Err(ApiError::BadRequest(format!("spec '{spec_id}' is invalid: {}", issue.message)));
+        return Err(ApiError::BadRequest(format!(
+            "spec '{spec_id}' is invalid: {}",
+            issue.message
+        )));
     }
     let spec = report
         .specs
         .into_iter()
         .find(|s| s.id == spec_id)
-        .ok_or_else(|| ApiError::NotFound(format!("spec '{spec_id}' not found in {}", project.root_path)))?;
+        .ok_or_else(|| {
+            ApiError::NotFound(format!(
+                "spec '{spec_id}' not found in {}",
+                project.root_path
+            ))
+        })?;
     let _guard = RunGuard::acquire(&state, format!("{}:{}", project.id, spec.id))?;
-    sync_spec(&state, &project.id, &spec, &stored_states(&state, &project.id)?)?;
+    sync_spec(
+        &state,
+        &project.id,
+        &spec,
+        &stored_states(&state, &project.id)?,
+    )?;
 
     let mut runs = Vec::new();
     let mut round = 0;
@@ -201,7 +232,10 @@ pub(crate) async fn run_wave(
             })
             .map(|t| t.key.clone())
             .collect();
-        let ready: Vec<_> = anvil_spec::ready(&spec.tasks, &done).into_iter().cloned().collect();
+        let ready: Vec<_> = anvil_spec::ready(&spec.tasks, &done)
+            .into_iter()
+            .cloned()
+            .collect();
         if ready.is_empty() {
             break;
         }
@@ -242,7 +276,9 @@ pub(crate) async fn run_wave(
                 }
                 Err(e) => {
                     failed = true;
-                    state.store.upsert_spec_wave(&row_of(SpecWaveState::Blocked, None))?;
+                    state
+                        .store
+                        .upsert_spec_wave(&row_of(SpecWaveState::Blocked, None))?;
                     runs.push(TaskRunReport {
                         key: task.key.clone(),
                         round,
@@ -309,5 +345,9 @@ pub(crate) async fn run_wave(
                 != SpecWaveState::Done
         })
         .count();
-    Ok(Json(RunWaveResponse { spec_id: spec.id, runs, remaining }))
+    Ok(Json(RunWaveResponse {
+        spec_id: spec.id,
+        runs,
+        remaining,
+    }))
 }

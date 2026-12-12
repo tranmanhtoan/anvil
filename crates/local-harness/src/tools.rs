@@ -80,11 +80,19 @@ pub struct ToolResult {
 
 impl ToolResult {
     fn ok(content: impl Into<String>) -> Self {
-        Self { ok: true, content: content.into(), finished: None }
+        Self {
+            ok: true,
+            content: content.into(),
+            finished: None,
+        }
     }
 
     fn err(content: impl Into<String>) -> Self {
-        Self { ok: false, content: content.into(), finished: None }
+        Self {
+            ok: false,
+            content: content.into(),
+            finished: None,
+        }
     }
 }
 
@@ -115,27 +123,43 @@ impl ToolEnv {
             "read_file" => {
                 let path = str_arg(args, "path")?;
                 let hooks = self.authorize(name, ToolCategory::FsRead, path).await?;
-                let file = self.policy.check_read(Path::new(path)).map_err(|e| ToolResult::err(e.to_string()))?;
+                let file = self
+                    .policy
+                    .check_read(Path::new(path))
+                    .map_err(|e| ToolResult::err(e.to_string()))?;
                 let text = std::fs::read_to_string(&file)
                     .map_err(|e| ToolResult::err(format!("cannot read {path}: {e}")))?;
                 let start = args["start_line"].as_u64().unwrap_or(1) as usize;
                 let total = text.lines().count();
-                let end = args["end_line"].as_u64().map_or(total, |e| e as usize).min(start.saturating_sub(1) + MAX_READ_LINES);
+                let end = args["end_line"]
+                    .as_u64()
+                    .map_or(total, |e| e as usize)
+                    .min(start.saturating_sub(1) + MAX_READ_LINES);
                 let mut out = annotate(&text, start, Some(end));
                 if end < total {
-                    let _ = write!(out, "[showing lines {start}-{end} of {total}; pass start_line/end_line for more]");
+                    let _ = write!(
+                        out,
+                        "[showing lines {start}-{end} of {total}; pass start_line/end_line for more]"
+                    );
                 }
                 Ok(with_hooks(ToolResult::ok(out), hooks))
             }
             "write_file" => {
                 let (path, content) = (str_arg(args, "path")?, str_arg(args, "content")?);
                 let hooks = self.authorize(name, ToolCategory::FsWrite, path).await?;
-                let file = self.policy.check_write(Path::new(path)).map_err(|e| ToolResult::err(e.to_string()))?;
+                let file = self
+                    .policy
+                    .check_write(Path::new(path))
+                    .map_err(|e| ToolResult::err(e.to_string()))?;
                 if let Some(parent) = file.parent() {
                     std::fs::create_dir_all(parent).map_err(|e| ToolResult::err(e.to_string()))?;
                 }
-                std::fs::write(&file, content).map_err(|e| ToolResult::err(format!("cannot write {path}: {e}")))?;
-                Ok(with_hooks(ToolResult::ok(format!("Wrote {path} ({} bytes).", content.len())), hooks))
+                std::fs::write(&file, content)
+                    .map_err(|e| ToolResult::err(format!("cannot write {path}: {e}")))?;
+                Ok(with_hooks(
+                    ToolResult::ok(format!("Wrote {path} ({} bytes).", content.len())),
+                    hooks,
+                ))
             }
             "hashline_edit" => {
                 let path = str_arg(args, "path")?;
@@ -145,11 +169,19 @@ impl ToolEnv {
                     return Err(ToolResult::err("'edits' is empty"));
                 }
                 let hooks = self.authorize(name, ToolCategory::FsWrite, path).await?;
-                let file = self.policy.check_write(Path::new(path)).map_err(|e| ToolResult::err(e.to_string()))?;
-                let text = std::fs::read_to_string(&file)
-                    .map_err(|e| ToolResult::err(format!("cannot read {path}: {e} (use write_file to create new files)")))?;
-                let updated = apply_edits(&text, &edits).map_err(|e| ToolResult::err(e.to_string()))?;
-                std::fs::write(&file, updated).map_err(|e| ToolResult::err(format!("cannot write {path}: {e}")))?;
+                let file = self
+                    .policy
+                    .check_write(Path::new(path))
+                    .map_err(|e| ToolResult::err(e.to_string()))?;
+                let text = std::fs::read_to_string(&file).map_err(|e| {
+                    ToolResult::err(format!(
+                        "cannot read {path}: {e} (use write_file to create new files)"
+                    ))
+                })?;
+                let updated =
+                    apply_edits(&text, &edits).map_err(|e| ToolResult::err(e.to_string()))?;
+                std::fs::write(&file, updated)
+                    .map_err(|e| ToolResult::err(format!("cannot write {path}: {e}")))?;
                 Ok(with_hooks(
                     ToolResult::ok(format!(
                         "Applied {} edit(s) to {path}. Line numbers may have shifted: read_file again before further edits.",
@@ -162,18 +194,28 @@ impl ToolEnv {
                 let pattern = str_arg(args, "pattern")?;
                 let dir = args["path"].as_str().unwrap_or(".");
                 let hooks = self.authorize(name, ToolCategory::FsRead, pattern).await?;
-                let re = Regex::new(pattern).map_err(|e| ToolResult::err(format!("invalid regex: {e}")))?;
-                let root = self.policy.check_read(Path::new(dir)).map_err(|e| ToolResult::err(e.to_string()))?;
+                let re = Regex::new(pattern)
+                    .map_err(|e| ToolResult::err(format!("invalid regex: {e}")))?;
+                let root = self
+                    .policy
+                    .check_read(Path::new(dir))
+                    .map_err(|e| ToolResult::err(e.to_string()))?;
                 Ok(with_hooks(ToolResult::ok(self.search(&re, &root)), hooks))
             }
             "run_command" => {
                 let command = str_arg(args, "command")?;
-                let hooks = self.authorize(name, classify_command(command), command).await?;
+                let hooks = self
+                    .authorize(name, classify_command(command), command)
+                    .await?;
                 Ok(with_hooks(self.run_command(command).await, hooks))
             }
             "finish_task" => {
                 let summary = args["summary"].as_str().unwrap_or("").to_string();
-                Ok(ToolResult { ok: true, content: "Task finished.".into(), finished: Some(summary) })
+                Ok(ToolResult {
+                    ok: true,
+                    content: "Task finished.".into(),
+                    finished: Some(summary),
+                })
             }
             other => Err(ToolResult::err(format!(
                 "unknown tool '{other}'. Available: read_file, hashline_edit, write_file, search_files, run_command, finish_task"
@@ -183,7 +225,12 @@ impl ToolEnv {
 
     /// Hook context comes back to the model; a denial is reported as a normal tool result so
     /// the model can pick another approach.
-    async fn authorize(&self, tool: &str, category: ToolCategory, subject: &str) -> Result<Vec<String>, ToolResult> {
+    async fn authorize(
+        &self,
+        tool: &str,
+        category: ToolCategory,
+        subject: &str,
+    ) -> Result<Vec<String>, ToolResult> {
         let req = ToolRequest {
             session_id: self.session_id.clone(),
             tier: self.tier,
@@ -195,9 +242,9 @@ impl ToolEnv {
         };
         match self.broker.authorize(&req).await {
             Ok(Verdict::Allowed { context }) => Ok(context),
-            Ok(Verdict::Denied { reason }) => {
-                Err(ToolResult::err(format!("Denied: {reason}. Do not retry this action; choose another approach or call finish_task.")))
-            }
+            Ok(Verdict::Denied { reason }) => Err(ToolResult::err(format!(
+                "Denied: {reason}. Do not retry this action; choose another approach or call finish_task."
+            ))),
             Err(e) => Err(ToolResult::err(format!("authorization failed: {e}"))),
         }
     }
@@ -210,11 +257,16 @@ impl ToolEnv {
         let mut found = 0;
         'walk: for entry in walker.build().flatten() {
             if !entry.file_type().is_some_and(|t| t.is_file())
-                || entry.metadata().map(|m| m.len() > MAX_SEARCH_FILE_BYTES).unwrap_or(true)
+                || entry
+                    .metadata()
+                    .map(|m| m.len() > MAX_SEARCH_FILE_BYTES)
+                    .unwrap_or(true)
             {
                 continue;
             }
-            let Ok(text) = std::fs::read_to_string(entry.path()) else { continue };
+            let Ok(text) = std::fs::read_to_string(entry.path()) else {
+                continue;
+            };
             let rel = entry.path().strip_prefix(base).unwrap_or(entry.path());
             for (i, line) in text.lines().enumerate() {
                 if re.is_match(line) {
@@ -222,13 +274,20 @@ impl ToolEnv {
                     let _ = writeln!(out, "{}:{}: {shown}", rel.display(), i + 1);
                     found += 1;
                     if found >= MAX_SEARCH_MATCHES {
-                        let _ = writeln!(out, "[stopped after {MAX_SEARCH_MATCHES} matches; narrow the pattern or path]");
+                        let _ = writeln!(
+                            out,
+                            "[stopped after {MAX_SEARCH_MATCHES} matches; narrow the pattern or path]"
+                        );
                         break 'walk;
                     }
                 }
             }
         }
-        if found == 0 { "No matches.".into() } else { out }
+        if found == 0 {
+            "No matches.".into()
+        } else {
+            out
+        }
     }
 
     async fn run_command(&self, command: &str) -> ToolResult {
@@ -250,8 +309,14 @@ impl ToolEnv {
                     text.push_str(&o.stderr);
                 }
                 let trimmed = trim_output(&text, &TrimOptions::default());
-                let code = o.code.map_or("killed by signal".to_string(), |c| format!("exit code {c}"));
-                ToolResult { ok: o.code == Some(0), content: format!("{}\n[{code}]", trimmed.text), finished: None }
+                let code = o
+                    .code
+                    .map_or("killed by signal".to_string(), |c| format!("exit code {c}"));
+                ToolResult {
+                    ok: o.code == Some(0),
+                    content: format!("{}\n[{code}]", trimmed.text),
+                    finished: None,
+                }
             }
         }
     }
@@ -269,25 +334,47 @@ fn with_hooks(mut r: ToolResult, hook_context: Vec<String>) -> ToolResult {
 /// unknown program counts as a build (needs more trust than a plain read).
 pub fn classify_command(command: &str) -> ToolCategory {
     let words: Vec<&str> = command.split_whitespace().collect();
-    let Some(&first) = words.first() else { return ToolCategory::ShellBuild };
+    let Some(&first) = words.first() else {
+        return ToolCategory::ShellBuild;
+    };
     if words.windows(2).any(|w| w[0] == "git" && w[1] == "push") {
         return ToolCategory::GitPush;
     }
-    const NETWORK: &[&str] = &["curl", "wget", "ssh", "scp", "sftp", "nc", "ncat", "ping", "ftp", "telnet"];
+    const NETWORK: &[&str] = &[
+        "curl", "wget", "ssh", "scp", "sftp", "nc", "ncat", "ping", "ftp", "telnet",
+    ];
     if words.iter().any(|w| NETWORK.contains(w)) {
         return ToolCategory::Network;
     }
     if command.contains(['\n', ';', '|', '&', '>', '<', '`', '$']) {
         return ToolCategory::ShellBuild;
     }
-    const SAFE: &[&str] = &["ls", "cat", "pwd", "echo", "head", "tail", "wc", "grep", "rg", "which", "tree", "stat", "file", "date", "whoami"];
-    const SAFE_GIT: &[&str] = &["status", "diff", "log", "show", "rev-parse", "branch", "ls-files", "blame"];
+    const SAFE: &[&str] = &[
+        "ls", "cat", "pwd", "echo", "head", "tail", "wc", "grep", "rg", "which", "tree", "stat",
+        "file", "date", "whoami",
+    ];
+    const SAFE_GIT: &[&str] = &[
+        "status",
+        "diff",
+        "log",
+        "show",
+        "rev-parse",
+        "branch",
+        "ls-files",
+        "blame",
+    ];
     let safe = match first {
         "git" => words.get(1).is_some_and(|s| SAFE_GIT.contains(s)),
-        "find" => !words.iter().any(|w| matches!(*w, "-exec" | "-delete" | "-execdir" | "-ok")),
+        "find" => !words
+            .iter()
+            .any(|w| matches!(*w, "-exec" | "-delete" | "-execdir" | "-ok")),
         f => SAFE.contains(&f),
     };
-    if safe { ToolCategory::ShellSafe } else { ToolCategory::ShellBuild }
+    if safe {
+        ToolCategory::ShellSafe
+    } else {
+        ToolCategory::ShellBuild
+    }
 }
 
 #[cfg(test)]
@@ -319,7 +406,14 @@ mod tests {
     #[test]
     fn tool_specs_cover_the_plan_and_have_object_schemas() {
         let names: Vec<_> = specs().into_iter().map(|s| s.name).collect();
-        for n in ["read_file", "hashline_edit", "write_file", "search_files", "run_command", "finish_task"] {
+        for n in [
+            "read_file",
+            "hashline_edit",
+            "write_file",
+            "search_files",
+            "run_command",
+            "finish_task",
+        ] {
             assert!(names.contains(&n.to_string()), "{n}");
         }
         assert!(specs().iter().all(|s| s.parameters["type"] == "object"));

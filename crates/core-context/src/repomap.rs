@@ -5,9 +5,9 @@ use std::path::Path;
 
 use ignore::WalkBuilder;
 
+use crate::ContextError;
 use crate::extract::{FileSymbols, Lang, extract, is_test_path};
 use crate::rank::{build_edges, pagerank};
-use crate::ContextError;
 
 #[derive(Debug, Clone)]
 pub struct RepoMapOptions {
@@ -24,7 +24,12 @@ pub struct RepoMapOptions {
 
 impl Default for RepoMapOptions {
     fn default() -> Self {
-        Self { token_budget: 1000, focus: Vec::new(), max_file_bytes: 256 * 1024, max_defs_per_file: 12 }
+        Self {
+            token_budget: 1000,
+            focus: Vec::new(),
+            max_file_bytes: 256 * 1024,
+            max_defs_per_file: 12,
+        }
     }
 }
 
@@ -55,20 +60,34 @@ fn collect(root: &Path, opts: &RepoMapOptions) -> Result<Vec<Parsed>, ContextErr
     for entry in walker.build() {
         let entry = entry.map_err(|e| ContextError::Walk(e.to_string()))?;
         let path = entry.path();
-        let Some(lang) = Lang::from_path(path) else { continue };
+        let Some(lang) = Lang::from_path(path) else {
+            continue;
+        };
         if is_test_path(path.strip_prefix(root).unwrap_or(path)) {
             continue;
         }
         if !entry.file_type().is_some_and(|t| t.is_file()) {
             continue;
         }
-        if entry.metadata().map(|m| m.len() > opts.max_file_bytes).unwrap_or(true) {
+        if entry
+            .metadata()
+            .map(|m| m.len() > opts.max_file_bytes)
+            .unwrap_or(true)
+        {
             continue;
         }
-        let Ok(source) = std::fs::read_to_string(path) else { continue };
-        let Some(symbols) = extract(lang, &source) else { continue };
+        let Ok(source) = std::fs::read_to_string(path) else {
+            continue;
+        };
+        let Some(symbols) = extract(lang, &source) else {
+            continue;
+        };
         let rel = path.strip_prefix(root).unwrap_or(path);
-        let rel = rel.components().map(|c| c.as_os_str().to_string_lossy()).collect::<Vec<_>>().join("/");
+        let rel = rel
+            .components()
+            .map(|c| c.as_os_str().to_string_lossy())
+            .collect::<Vec<_>>()
+            .join("/");
         out.push(Parsed { path: rel, symbols });
     }
     out.sort_by(|a, b| a.path.cmp(&b.path));
@@ -90,7 +109,10 @@ pub fn build_repo_map(root: &Path, opts: &RepoMapOptions) -> Result<RepoMap, Con
         .filter(|i| !files[*i].symbols.defs.is_empty() && !focus.contains(i))
         .collect();
     order.sort_by(|&a, &b| {
-        rank[b].partial_cmp(&rank[a]).unwrap_or(std::cmp::Ordering::Equal).then_with(|| files[a].path.cmp(&files[b].path))
+        rank[b]
+            .partial_cmp(&rank[a])
+            .unwrap_or(std::cmp::Ordering::Equal)
+            .then_with(|| files[a].path.cmp(&files[b].path))
     });
 
     let mut text = String::new();
@@ -117,7 +139,12 @@ pub fn build_repo_map(root: &Path, opts: &RepoMapOptions) -> Result<RepoMap, Con
         }
         shown += 1;
     }
-    Ok(RepoMap { tokens: estimate_tokens(&text), text, files_total: files.len(), files_shown: shown })
+    Ok(RepoMap {
+        tokens: estimate_tokens(&text),
+        text,
+        files_total: files.len(),
+        files_shown: shown,
+    })
 }
 
 /// The definitions of file `i` worth listing, in source order.
@@ -127,9 +154,17 @@ fn pick_defs(i: usize, files: &[Parsed], max: usize) -> Vec<&crate::extract::Def
         return defs.iter().collect();
     }
     let external = |name: &str| {
-        files.iter().enumerate().filter(|(j, f)| *j != i && f.symbols.refs.contains_key(name)).count()
+        files
+            .iter()
+            .enumerate()
+            .filter(|(j, f)| *j != i && f.symbols.refs.contains_key(name))
+            .count()
     };
-    let mut scored: Vec<(usize, usize)> = defs.iter().enumerate().map(|(k, d)| (external(&d.name), k)).collect();
+    let mut scored: Vec<(usize, usize)> = defs
+        .iter()
+        .enumerate()
+        .map(|(k, d)| (external(&d.name), k))
+        .collect();
     scored.sort_by(|a, b| b.0.cmp(&a.0).then(a.1.cmp(&b.1)));
     let mut keep: Vec<usize> = scored.into_iter().take(max).map(|(_, k)| k).collect();
     keep.sort_unstable();

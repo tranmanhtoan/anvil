@@ -150,7 +150,10 @@ native_spec_format = "kiro_ears"
         assert_eq!(m.id, "kiro");
         assert_eq!(m.transport, TransportKind::AcpStdio);
         assert!(m.binary.unwrap().windows_prefer_wsl);
-        assert_eq!(m.capabilities.native_spec_format.as_deref(), Some("kiro_ears"));
+        assert_eq!(
+            m.capabilities.native_spec_format.as_deref(),
+            Some("kiro_ears")
+        );
     }
 
     #[test]
@@ -162,7 +165,10 @@ display_name = "Broken"
 transport = "acp_stdio"
 "#;
         let err = AdapterManifest::from_toml_str(raw).unwrap_err();
-        assert!(matches!(err, ManifestError::MissingBinary(TransportKind::AcpStdio)));
+        assert!(matches!(
+            err,
+            ManifestError::MissingBinary(TransportKind::AcpStdio)
+        ));
     }
 
     #[test]

@@ -27,7 +27,13 @@ pub struct SandboxedCommand {
 
 impl SandboxedCommand {
     pub fn new(program: impl Into<String>, policy: SandboxPolicy) -> Self {
-        Self { program: program.into(), args: vec![], env: vec![], policy, backend: None }
+        Self {
+            program: program.into(),
+            args: vec![],
+            env: vec![],
+            policy,
+            backend: None,
+        }
     }
 
     pub fn arg(mut self, a: impl Into<String>) -> Self {
@@ -51,7 +57,10 @@ impl SandboxedCommand {
         self
     }
 
-    fn launch(self, piped_stdin: bool) -> Result<(tokio::process::Child, TreeGuard, u64), SandboxError> {
+    fn launch(
+        self,
+        piped_stdin: bool,
+    ) -> Result<(tokio::process::Child, TreeGuard, u64), SandboxError> {
         let backend = match self.backend {
             Some(b) => b,
             None => Backend::detect()?,
@@ -62,7 +71,11 @@ impl SandboxedCommand {
         cmd.args(args)
             .current_dir(cwd)
             .envs(self.env)
-            .stdin(if piped_stdin { Stdio::piped() } else { Stdio::null() })
+            .stdin(if piped_stdin {
+                Stdio::piped()
+            } else {
+                Stdio::null()
+            })
             .stdout(Stdio::piped())
             .stderr(Stdio::piped())
             .kill_on_drop(true);
@@ -72,9 +85,10 @@ impl SandboxedCommand {
         #[cfg(unix)]
         let guard = TreeGuard::attach(child.id().unwrap_or_default())?;
         #[cfg(windows)]
-        let guard = TreeGuard::attach(child.raw_handle().ok_or_else(|| {
-            std::io::Error::other("child already exited before job assignment")
-        })?)?;
+        let guard =
+            TreeGuard::attach(child.raw_handle().ok_or_else(|| {
+                std::io::Error::other("child already exited before job assignment")
+            })?)?;
         Ok((child, guard, self.policy.timeout_ms))
     }
 
@@ -104,7 +118,12 @@ impl SandboxedCommand {
             }
             Err(_) => {
                 guard.kill();
-                Ok(SandboxOutput { code: None, stdout: String::new(), stderr: String::new(), timed_out: true })
+                Ok(SandboxOutput {
+                    code: None,
+                    stdout: String::new(),
+                    stderr: String::new(),
+                    timed_out: true,
+                })
             }
         }
     }
@@ -141,7 +160,11 @@ mod tests {
     #[cfg(windows)]
     fn tree_cmd(dir: &Path) -> &'static str {
         // A batch file avoids cmd's quote-stripping rules for `&` and `>`.
-        std::fs::write(dir.join("tree.cmd"), "@ping -n 4 127.0.0.1 >nul\r\n@echo late> marker.txt\r\n").unwrap();
+        std::fs::write(
+            dir.join("tree.cmd"),
+            "@ping -n 4 127.0.0.1 >nul\r\n@echo late> marker.txt\r\n",
+        )
+        .unwrap();
         "tree.cmd"
     }
     #[cfg(not(windows))]
@@ -159,10 +182,16 @@ mod tests {
     #[tokio::test]
     async fn timeout_kills_whole_process_tree() {
         let dir = tempfile::tempdir().unwrap();
-        let out = shell(dir.path(), tree_cmd(dir.path()), 500).run().await.unwrap();
+        let out = shell(dir.path(), tree_cmd(dir.path()), 500)
+            .run()
+            .await
+            .unwrap();
         assert!(out.timed_out);
         tokio::time::sleep(Duration::from_secs(4)).await;
-        assert!(!dir.path().join("marker.txt").exists(), "grandchild survived timeout");
+        assert!(
+            !dir.path().join("marker.txt").exists(),
+            "grandchild survived timeout"
+        );
     }
 
     #[tokio::test]
@@ -172,6 +201,9 @@ mod tests {
         // Cancel after the tree has started.
         let _ = tokio::time::timeout(Duration::from_millis(500), fut).await;
         tokio::time::sleep(Duration::from_secs(4)).await;
-        assert!(!dir.path().join("marker.txt").exists(), "grandchild survived cancel");
+        assert!(
+            !dir.path().join("marker.txt").exists(),
+            "grandchild survived cancel"
+        );
     }
 }

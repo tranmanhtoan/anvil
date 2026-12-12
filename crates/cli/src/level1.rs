@@ -30,7 +30,9 @@ pub async fn send_json<T: DeserializeOwned>(rb: reqwest::RequestBuilder) -> anyh
 
 /// Starts a sibling `anvild` when nothing answers on a loopback `base` URL.
 pub async fn ensure_daemon(base: &str, data_dir: &Path) -> anyhow::Result<()> {
-    let probe = reqwest::Client::builder().timeout(Duration::from_millis(800)).build()?;
+    let probe = reqwest::Client::builder()
+        .timeout(Duration::from_millis(800))
+        .build()?;
     let health = format!("{base}/v1/health");
     if probe.get(&health).send().await.is_ok() {
         return Ok(());
@@ -40,8 +42,8 @@ pub async fn ensure_daemon(base: &str, data_dir: &Path) -> anyhow::Result<()> {
         bail!("anvild is not reachable at {base}");
     }
     let port = url.port_or_known_default().unwrap_or(7700);
-    let exe = std::env::current_exe()?
-        .with_file_name(format!("anvild{}", std::env::consts::EXE_SUFFIX));
+    let exe =
+        std::env::current_exe()?.with_file_name(format!("anvild{}", std::env::consts::EXE_SUFFIX));
     if !exe.is_file() {
         bail!(
             "anvild is not running at {base}, and {} was not found to start it",
@@ -65,11 +67,15 @@ pub async fn ensure_daemon(base: &str, data_dir: &Path) -> anyhow::Result<()> {
         .stdout(log.try_clone()?)
         .stderr(log);
     detach(&mut cmd);
-    cmd.spawn().with_context(|| format!("failed to start {}", exe.display()))?;
+    cmd.spawn()
+        .with_context(|| format!("failed to start {}", exe.display()))?;
     for _ in 0..50 {
         tokio::time::sleep(Duration::from_millis(100)).await;
         if probe.get(&health).send().await.is_ok() {
-            eprintln!("Started anvild on 127.0.0.1:{port} (log: {}).", data_dir.join("anvild.log").display());
+            eprintln!(
+                "Started anvild on 127.0.0.1:{port} (log: {}).",
+                data_dir.join("anvild.log").display()
+            );
             return Ok(());
         }
     }
@@ -117,8 +123,12 @@ fn cwd() -> anyhow::Result<String> {
 
 async fn current(client: &reqwest::Client, base: &str) -> anyhow::Result<Option<Session>> {
     let root = cwd()?;
-    let r: CurrentResponse =
-        send_json(client.get(format!("{base}/v1/current")).query(&[("root", root.as_str())])).await?;
+    let r: CurrentResponse = send_json(
+        client
+            .get(format!("{base}/v1/current"))
+            .query(&[("root", root.as_str())]),
+    )
+    .await?;
     Ok(r.session)
 }
 
@@ -129,7 +139,12 @@ pub async fn ask(
     engine: Option<String>,
     new_session: bool,
 ) -> anyhow::Result<()> {
-    let req = AskRequest { root_path: cwd()?, prompt, engine_id: engine, new_session };
+    let req = AskRequest {
+        root_path: cwd()?,
+        prompt,
+        engine_id: engine,
+        new_session,
+    };
     let r: AskResponse = send_json(client.post(format!("{base}/v1/ask")).json(&req)).await?;
     if r.created_session {
         println!(
@@ -167,7 +182,9 @@ pub async fn ask(
         for f in &changed {
             println!("  {f}");
         }
-        println!("\nNext: `anvil apply` copies these into your folder, `anvil rewind` undoes this step.");
+        println!(
+            "\nNext: `anvil apply` copies these into your folder, `anvil rewind` undoes this step."
+        );
     }
     Ok(())
 }
@@ -244,8 +261,12 @@ pub async fn tier(client: &reqwest::Client, base: &str, level: Option<u8>) -> an
     let r: SettingsResponse = match level {
         None => send_json(client.get(format!("{base}/v1/settings"))).await?,
         Some(ux_tier) => {
-            send_json(client.post(format!("{base}/v1/settings")).json(&UpdateSettingsRequest { ux_tier }))
-                .await?
+            send_json(
+                client
+                    .post(format!("{base}/v1/settings"))
+                    .json(&UpdateSettingsRequest { ux_tier }),
+            )
+            .await?
         }
     };
     println!(

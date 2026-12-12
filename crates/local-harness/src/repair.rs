@@ -79,7 +79,11 @@ pub fn extract_embedded_calls(text: &str) -> (String, Vec<RawCall>) {
                     Value::Null => "{}".to_string(),
                     other => other.to_string(),
                 };
-                calls.push(RawCall { id: format!("embedded_{}", calls.len()), name: name.to_string(), arguments: args });
+                calls.push(RawCall {
+                    id: format!("embedded_{}", calls.len()),
+                    name: name.to_string(),
+                    arguments: args,
+                });
             }
         }
         rest = next;
@@ -97,8 +101,14 @@ mod tests {
     fn repairs_common_malformations() {
         assert_eq!(repair_json("").unwrap(), json!({}));
         assert_eq!(repair_json(r#"{"a":1}"#).unwrap(), json!({"a":1}));
-        assert_eq!(repair_json("```json\n{\"a\": 1,}\n```").unwrap(), json!({"a":1}));
-        assert_eq!(repair_json("Sure! {\"a\":[1,2,],\"b\":\"x\"} done").unwrap(), json!({"a":[1,2],"b":"x"}));
+        assert_eq!(
+            repair_json("```json\n{\"a\": 1,}\n```").unwrap(),
+            json!({"a":1})
+        );
+        assert_eq!(
+            repair_json("Sure! {\"a\":[1,2,],\"b\":\"x\"} done").unwrap(),
+            json!({"a":[1,2],"b":"x"})
+        );
         assert_eq!(repair_json(r#""{\"a\":2}""#).unwrap(), json!({"a":2}));
         assert!(repair_json("{\"a\": ").is_err());
     }

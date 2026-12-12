@@ -49,7 +49,11 @@ struct Client {
 fn command_text(v: &Value) -> String {
     match v {
         Value::String(s) => s.clone(),
-        Value::Array(a) => a.iter().filter_map(Value::as_str).collect::<Vec<_>>().join(" "),
+        Value::Array(a) => a
+            .iter()
+            .filter_map(Value::as_str)
+            .collect::<Vec<_>>()
+            .join(" "),
         _ => "command".into(),
     }
 }
@@ -65,9 +69,14 @@ impl Client {
             return Err("file change with no known paths".into());
         }
         for path in &paths {
-            self.gate.policy.check_write(Path::new(path)).map_err(|e| e.to_string())?;
+            self.gate
+                .policy
+                .check_write(Path::new(path))
+                .map_err(|e| e.to_string())?;
         }
-        self.gate.authorize("apply_patch", ToolCategory::FsWrite, &paths.join(", ")).await
+        self.gate
+            .authorize("apply_patch", ToolCategory::FsWrite, &paths.join(", "))
+            .await
     }
 }
 
@@ -125,7 +134,11 @@ impl Handler for Client {
         match method {
             "item/commandExecution/requestApproval" => {
                 let network = !p["networkApprovalContext"].is_null();
-                let cat = if network { ToolCategory::Network } else { ToolCategory::ShellBuild };
+                let cat = if network {
+                    ToolCategory::Network
+                } else {
+                    ToolCategory::ShellBuild
+                };
                 let cmd = command_text(&p["command"]);
                 Ok(decision(self.gate.authorize("shell", cat, &cmd).await))
             }
@@ -164,7 +177,12 @@ impl EngineAdapter for CodexAdapter {
         );
         let tier = input.autonomy_tier;
         let mut h = Client {
-            gate: Gate { broker: self.broker.clone(), policy, session_id: input.session_id.clone(), tier },
+            gate: Gate {
+                broker: self.broker.clone(),
+                policy,
+                session_id: input.session_id.clone(),
+                tier,
+            },
             events: Vec::new(),
             file_changes: HashMap::new(),
             done: None,
@@ -187,7 +205,9 @@ impl EngineAdapter for CodexAdapter {
             let t = rpc.call(&mut h, "thread/start", json!({})).await?;
             let thread_id = t["thread"]["id"]
                 .as_str()
-                .ok_or_else(|| AdapterError::Execution("thread/start returned no thread id".into()))?
+                .ok_or_else(|| {
+                    AdapterError::Execution("thread/start returned no thread id".into())
+                })?
                 .to_string();
             // ponytail: a new thread per turn, so Codex keeps no memory between turns. Store the
             // thread id and use thread/resume when multi-turn context matters.
@@ -211,7 +231,11 @@ impl EngineAdapter for CodexAdapter {
             Err(_) => Err(AdapterError::Execution("Codex turn timed out".into())),
             Ok(Err(e)) => Err(e),
             Ok(Ok(())) => match h.done {
-                Some(Ok(())) => Ok(TurnOutput { events: h.events, cost_usd: 0.0, usage: Default::default() }),
+                Some(Ok(())) => Ok(TurnOutput {
+                    events: h.events,
+                    cost_usd: 0.0,
+                    usage: Default::default(),
+                }),
                 Some(Err(m)) => Err(AdapterError::Execution(m)),
                 None => Err(AdapterError::Execution("turn did not complete".into())),
             },

@@ -81,11 +81,23 @@ pub struct AdapterRegistry {
 
 /// Built-in manifests compiled into the binary, so `anvild` works from any directory.
 const BUILTIN_MANIFESTS: &[(&str, &str)] = &[
-    ("antigravity", include_str!("../../../adapters/antigravity.adapter.toml")),
-    ("claude-code", include_str!("../../../adapters/claude-code.adapter.toml")),
-    ("codex", include_str!("../../../adapters/codex.adapter.toml")),
+    (
+        "antigravity",
+        include_str!("../../../adapters/antigravity.adapter.toml"),
+    ),
+    (
+        "claude-code",
+        include_str!("../../../adapters/claude-code.adapter.toml"),
+    ),
+    (
+        "codex",
+        include_str!("../../../adapters/codex.adapter.toml"),
+    ),
     ("kiro", include_str!("../../../adapters/kiro.adapter.toml")),
-    ("local", include_str!("../../../adapters/local.adapter.toml")),
+    (
+        "local",
+        include_str!("../../../adapters/local.adapter.toml"),
+    ),
     ("mock", include_str!("../../../adapters/mock.adapter.toml")),
     ("rovo", include_str!("../../../adapters/rovo.adapter.toml")),
 ];
@@ -94,10 +106,11 @@ impl AdapterRegistry {
     pub fn builtin() -> AdapterResult<Self> {
         let mut manifests = BTreeMap::new();
         for (name, raw) in BUILTIN_MANIFESTS {
-            let m = AdapterManifest::from_toml_str(raw).map_err(|source| AdapterError::Manifest {
-                path: PathBuf::from(format!("<builtin>/{name}.adapter.toml")),
-                source,
-            })?;
+            let m =
+                AdapterManifest::from_toml_str(raw).map_err(|source| AdapterError::Manifest {
+                    path: PathBuf::from(format!("<builtin>/{name}.adapter.toml")),
+                    source,
+                })?;
             manifests.insert(m.id.clone(), m);
         }
         Ok(Self { manifests })
@@ -125,11 +138,12 @@ impl AdapterRegistry {
                 .is_some_and(|n| n.ends_with(".adapter.toml"))
             {
                 let raw = fs::read_to_string(&path)?;
-                let manifest =
-                    AdapterManifest::from_toml_str(&raw).map_err(|source| AdapterError::Manifest {
+                let manifest = AdapterManifest::from_toml_str(&raw).map_err(|source| {
+                    AdapterError::Manifest {
                         path: path.clone(),
                         source,
-                    })?;
+                    }
+                })?;
                 manifests.insert(manifest.id.clone(), manifest);
             }
         }
@@ -211,7 +225,9 @@ impl EngineAdapter for MockReplayAdapter {
             let mut parts = rest.splitn(2, ':');
             let rel = parts
                 .next()
-                .ok_or_else(|| AdapterError::Execution("missing path in write:<path>:<content>".into()))?
+                .ok_or_else(|| {
+                    AdapterError::Execution("missing path in write:<path>:<content>".into())
+                })?
                 .trim();
             let content = parts.next().unwrap_or("");
             if rel.is_empty() || rel.contains("..") || Path::new(rel).is_absolute() {
@@ -278,7 +294,11 @@ mod tests {
     fn loads_all_workspace_adapter_manifests() {
         let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../adapters");
         let reg = AdapterRegistry::load_dir(&dir).expect("load adapters");
-        assert!(reg.len() >= 7, "expected 7 built-in manifests, got {}", reg.len());
+        assert!(
+            reg.len() >= 7,
+            "expected 7 built-in manifests, got {}",
+            reg.len()
+        );
         assert!(reg.get("kiro").is_some());
         assert!(reg.get("antigravity").is_some());
         assert!(reg.get("codex").is_some());

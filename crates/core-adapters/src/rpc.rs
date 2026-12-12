@@ -34,7 +34,12 @@ pub struct Rpc {
 
 impl Rpc {
     pub fn new(stdin: ChildStdin, stdout: ChildStdout, jsonrpc_field: bool) -> Self {
-        Self { stdin, lines: BufReader::new(stdout).lines(), next_id: 0, jsonrpc_field }
+        Self {
+            stdin,
+            lines: BufReader::new(stdout).lines(),
+            next_id: 0,
+            jsonrpc_field,
+        }
     }
 
     async fn send(&mut self, mut v: Value) -> AdapterResult<()> {
@@ -47,7 +52,8 @@ impl Rpc {
     }
 
     pub async fn notify(&mut self, method: &str, params: Value) -> AdapterResult<()> {
-        self.send(json!({ "method": method, "params": params })).await
+        self.send(json!({ "method": method, "params": params }))
+            .await
     }
 
     /// Sends a request and pumps incoming traffic until its response arrives.
@@ -59,7 +65,8 @@ impl Rpc {
     ) -> AdapterResult<Value> {
         let id = self.next_id;
         self.next_id += 1;
-        self.send(json!({ "id": id, "method": method, "params": params })).await?;
+        self.send(json!({ "id": id, "method": method, "params": params }))
+            .await?;
         self.pump(h, Some((id, method)))
             .await?
             .ok_or_else(|| AdapterError::Execution(format!("no response to '{method}'")))
@@ -84,7 +91,9 @@ impl Rpc {
                 AdapterError::Execution(format!("agent exited while waiting for {what}"))
             })?;
             // Strict framing: anything that is not a JSON object is ignored, not interpreted.
-            let Ok(msg) = serde_json::from_str::<Value>(&line) else { continue };
+            let Ok(msg) = serde_json::from_str::<Value>(&line) else {
+                continue;
+            };
             match (msg.get("id"), msg["method"].as_str()) {
                 (Some(rid), Some(m)) => {
                     let reply = match h.request(m, &msg["params"]).await {
@@ -128,7 +137,12 @@ pub struct Gate {
 }
 
 impl Gate {
-    pub async fn authorize(&self, tool: &str, cat: ToolCategory, subject: &str) -> Result<(), String> {
+    pub async fn authorize(
+        &self,
+        tool: &str,
+        cat: ToolCategory,
+        subject: &str,
+    ) -> Result<(), String> {
         let req = ToolRequest {
             session_id: self.session_id.clone(),
             tier: self.tier,

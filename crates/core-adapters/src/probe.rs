@@ -32,9 +32,18 @@ pub const LOCAL_LLM_PORTS: &[(&str, u16)] = &[
 // section when community adapters need their own entries.
 fn config_candidates(id: &str) -> &'static [&'static str] {
     match id {
-        "claude-code" => &["~/.claude.json", "~/.claude/settings.json", "./.mcp.json", "./CLAUDE.md"],
+        "claude-code" => &[
+            "~/.claude.json",
+            "~/.claude/settings.json",
+            "./.mcp.json",
+            "./CLAUDE.md",
+        ],
         "codex" => &["~/.codex/config.toml", "./.codex"],
-        "kiro" => &["~/.kiro/settings/mcp.json", "./.kiro/settings/mcp.json", "./.kiro/steering"],
+        "kiro" => &[
+            "~/.kiro/settings/mcp.json",
+            "./.kiro/settings/mcp.json",
+            "./.kiro/steering",
+        ],
         "antigravity" => &["~/.gemini/antigravity"],
         "rovo" => &["~/.rovodev"],
         _ => &[],
@@ -62,7 +71,10 @@ impl ScanEnv {
                 .or_else(|| std::env::var_os("USERPROFILE"))
                 .map(PathBuf::from),
             root,
-            llm_ports: LOCAL_LLM_PORTS.iter().map(|(n, p)| (n.to_string(), *p)).collect(),
+            llm_ports: LOCAL_LLM_PORTS
+                .iter()
+                .map(|(n, p)| (n.to_string(), *p))
+                .collect(),
         }
     }
 }
@@ -131,7 +143,11 @@ fn phase1_engine(m: &AdapterManifest, env: &ScanEnv) -> EngineProbe {
         config_files: existing_configs(&m.id, env),
     };
     let Some(bin) = &m.binary else { return probe };
-    match which_in(&bin.command, env.path_var.as_deref(), env.pathext.as_deref()) {
+    match which_in(
+        &bin.command,
+        env.path_var.as_deref(),
+        env.pathext.as_deref(),
+    ) {
         Some(p) => {
             probe.binary_path = Some(p.to_string_lossy().into_owned());
             probe.status = EngineStatus::Detected;
@@ -142,7 +158,9 @@ fn phase1_engine(m: &AdapterManifest, env: &ScanEnv) -> EngineProbe {
             probe.detail = if cfg!(windows) && bin.windows_prefer_wsl {
                 "not on the Windows PATH; WSL is checked in phase 2".into()
             } else {
-                bin.install_hint.clone().unwrap_or_else(|| format!("`{}` not found on PATH", bin.command))
+                bin.install_hint
+                    .clone()
+                    .unwrap_or_else(|| format!("`{}` not found on PATH", bin.command))
             };
         }
     }
@@ -151,7 +169,9 @@ fn phase1_engine(m: &AdapterManifest, env: &ScanEnv) -> EngineProbe {
 
 /// Fetches `GET /v1/models` over a bare HTTP/1.0 request (no client dependency, no chunking).
 async fn fetch_models(port: u16) -> Option<Vec<String>> {
-    let mut s = tokio::net::TcpStream::connect(("127.0.0.1", port)).await.ok()?;
+    let mut s = tokio::net::TcpStream::connect(("127.0.0.1", port))
+        .await
+        .ok()?;
     s.write_all(b"GET /v1/models HTTP/1.0\r\nHost: 127.0.0.1\r\nAccept: application/json\r\n\r\n")
         .await
         .ok()?;
@@ -163,11 +183,20 @@ async fn fetch_models(port: u16) -> Option<Vec<String>> {
         return None;
     }
     let v: Value = serde_json::from_str(body.trim()).ok()?;
-    Some(v["data"].as_array()?.iter().filter_map(|m| m["id"].as_str().map(String::from)).collect())
+    Some(
+        v["data"]
+            .as_array()?
+            .iter()
+            .filter_map(|m| m["id"].as_str().map(String::from))
+            .collect(),
+    )
 }
 
 pub async fn probe_llm(name: &str, port: u16) -> LocalLlmProbe {
-    let models = tokio::time::timeout(LLM_TIMEOUT, fetch_models(port)).await.ok().flatten();
+    let models = tokio::time::timeout(LLM_TIMEOUT, fetch_models(port))
+        .await
+        .ok()
+        .flatten();
     LocalLlmProbe {
         name: name.to_string(),
         base_url: format!("http://127.0.0.1:{port}"),
@@ -200,7 +229,10 @@ pub async fn scan_phase1(manifests: &[AdapterManifest], env: &ScanEnv) -> Prefli
 }
 
 /// Phase 2: runs healthchecks for engines phase 1 found (plus WSL candidates on Windows).
-pub async fn scan_phase2(manifests: &[AdapterManifest], mut report: PreflightReport) -> PreflightReport {
+pub async fn scan_phase2(
+    manifests: &[AdapterManifest],
+    mut report: PreflightReport,
+) -> PreflightReport {
     let start = Instant::now();
     let targets: Vec<(usize, &AdapterManifest, bool)> = report
         .engines
@@ -214,10 +246,9 @@ pub async fn scan_phase2(manifests: &[AdapterManifest], mut report: PreflightRep
             check.then_some((i, m, e.status == EngineStatus::MissingBinary))
         })
         .collect();
-    let results = futures_util::future::join_all(
-        targets.iter().map(|(_, m, _)| crate::health::check_one(m)),
-    )
-    .await;
+    let results =
+        futures_util::future::join_all(targets.iter().map(|(_, m, _)| crate::health::check_one(m)))
+            .await;
     for ((i, _, via_wsl), h) in targets.iter().zip(results) {
         let e = &mut report.engines[*i];
         e.status = match (h.ok, h.installed, via_wsl) {
@@ -269,7 +300,11 @@ mod tests {
         {
             make_exec(&dir.path().join("tool"));
             std::fs::write(dir.path().join("plain"), "").unwrap();
-            assert!(which_in("tool", Some(&path), None).unwrap().ends_with("tool"));
+            assert!(
+                which_in("tool", Some(&path), None)
+                    .unwrap()
+                    .ends_with("tool")
+            );
             assert!(which_in("plain", Some(&path), None).is_none());
         }
         assert!(which_in("absent", Some(&path), None).is_none());
@@ -290,7 +325,13 @@ mod tests {
         };
         let found = existing_configs("codex", &env);
         assert_eq!(found.len(), 2);
-        assert_eq!(found[0], home.path().join(".codex").join("config.toml").to_string_lossy());
+        assert_eq!(
+            found[0],
+            home.path()
+                .join(".codex")
+                .join("config.toml")
+                .to_string_lossy()
+        );
         let no_root = ScanEnv { root: None, ..env };
         assert_eq!(existing_configs("codex", &no_root).len(), 1);
         assert!(existing_configs("mock", &no_root).is_empty());

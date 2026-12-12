@@ -40,7 +40,10 @@ impl StablePrefix {
         let system = if repo_map.trim().is_empty() {
             SYSTEM_PROMPT.to_string()
         } else {
-            format!("{SYSTEM_PROMPT}\n\n# Repository map (most important files first)\n{}", repo_map.trim_end())
+            format!(
+                "{SYSTEM_PROMPT}\n\n# Repository map (most important files first)\n{}",
+                repo_map.trim_end()
+            )
         };
         Self { system, tools }
     }
@@ -48,18 +51,36 @@ impl StablePrefix {
 
 /// The first user message of a turn: the task, then the state that changes between turns.
 pub fn tail_message(task: &str, git_status: &str) -> String {
-    let status = if git_status.trim().is_empty() { "(clean)" } else { git_status.trim_end() };
+    let status = if git_status.trim().is_empty() {
+        "(clean)"
+    } else {
+        git_status.trim_end()
+    };
     format!("{task}\n\n[current `git status --short`]\n{status}")
 }
 
 async fn git(dir: &Path, args: &[&str]) -> Option<String> {
-    let out = tokio::process::Command::new("git").current_dir(dir).args(args).output().await.ok()?;
-    out.status.success().then(|| String::from_utf8_lossy(&out.stdout).into_owned())
+    let out = tokio::process::Command::new("git")
+        .current_dir(dir)
+        .args(args)
+        .output()
+        .await
+        .ok()?;
+    out.status
+        .success()
+        .then(|| String::from_utf8_lossy(&out.stdout).into_owned())
 }
 
 pub async fn git_status(dir: &Path) -> String {
     let raw = git(dir, &["status", "--short"]).await.unwrap_or_default();
-    trim_output(&raw, &TrimOptions { max_lines: 40, max_line_chars: 200 }).text
+    trim_output(
+        &raw,
+        &TrimOptions {
+            max_lines: 40,
+            max_line_chars: 200,
+        },
+    )
+    .text
 }
 
 /// Repo maps keyed by `(worktree, HEAD commit)`. The agent's edits are uncommitted, so the key
@@ -71,19 +92,28 @@ pub struct MapCache {
 
 impl MapCache {
     pub async fn get(&self, worktree: &Path) -> Arc<str> {
-        let head = git(worktree, &["rev-parse", "HEAD"]).await.unwrap_or_default().trim().to_string();
+        let head = git(worktree, &["rev-parse", "HEAD"])
+            .await
+            .unwrap_or_default()
+            .trim()
+            .to_string();
         let key = (worktree.to_path_buf(), head);
         if let Some(hit) = self.maps.lock().expect("map cache").get(&key) {
             return hit.clone();
         }
         let root = worktree.to_path_buf();
         let text = tokio::task::spawn_blocking(move || {
-            build_repo_map(&root, &RepoMapOptions::default()).map(|m| m.text).unwrap_or_default()
+            build_repo_map(&root, &RepoMapOptions::default())
+                .map(|m| m.text)
+                .unwrap_or_default()
         })
         .await
         .unwrap_or_default();
         let map: Arc<str> = text.into();
-        self.maps.lock().expect("map cache").insert(key, map.clone());
+        self.maps
+            .lock()
+            .expect("map cache")
+            .insert(key, map.clone());
         map
     }
 }
@@ -98,7 +128,11 @@ mod tests {
         let b = StablePrefix::new("src/a.rs:\n  fn a()\n", vec![]);
         assert_eq!(a.system, b.system);
         assert!(a.system.contains("# Repository map"));
-        assert!(!StablePrefix::new("", vec![]).system.contains("Repository map"));
+        assert!(
+            !StablePrefix::new("", vec![])
+                .system
+                .contains("Repository map")
+        );
         let tail = tail_message("fix it", " M src/a.rs\n");
         assert!(tail.starts_with("fix it\n\n[current `git status --short`]\n M src/a.rs"));
         assert!(tail_message("x", "").ends_with("(clean)"));

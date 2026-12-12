@@ -14,7 +14,10 @@ pub fn parse_requirements(md: &str) -> Vec<EarsClause> {
     md.lines()
         .filter_map(|line| {
             let line = line.trim_start();
-            let line = line.strip_prefix("- ").or_else(|| line.strip_prefix("* ")).unwrap_or(line);
+            let line = line
+                .strip_prefix("- ")
+                .or_else(|| line.strip_prefix("* "))
+                .unwrap_or(line);
             let rest = line.trim_start().strip_prefix("**")?;
             let (id, text) = rest.split_once("**")?;
             let id = id.trim().trim_end_matches(':');
@@ -25,7 +28,11 @@ pub fn parse_requirements(md: &str) -> Vec<EarsClause> {
             let starts = ["WHEN ", "WHILE ", "IF ", "WHERE ", "THE SYSTEM "]
                 .iter()
                 .any(|k| text.starts_with(k));
-            Some(EarsClause { id: id.to_string(), well_formed: starts && text.contains("SHALL"), text })
+            Some(EarsClause {
+                id: id.to_string(),
+                well_formed: starts && text.contains("SHALL"),
+                text,
+            })
         })
         .collect()
 }

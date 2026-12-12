@@ -58,13 +58,23 @@ pub fn scan(project_root: &Path) -> ScanReport {
     let Ok(entries) = std::fs::read_dir(project_root.join(".kiro").join("specs")) else {
         return report;
     };
-    let mut dirs: Vec<_> = entries.flatten().map(|e| e.path()).filter(|p| p.join("tasks.md").is_file()).collect();
+    let mut dirs: Vec<_> = entries
+        .flatten()
+        .map(|e| e.path())
+        .filter(|p| p.join("tasks.md").is_file())
+        .collect();
     dirs.sort();
     for dir in dirs {
-        let id = dir.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+        let id = dir
+            .file_name()
+            .map(|n| n.to_string_lossy().into_owned())
+            .unwrap_or_default();
         match load_spec(&dir, &id) {
             Ok(spec) => report.specs.push(spec),
-            Err(e) => report.issues.push(SpecIssue { spec_id: id, message: e.to_string() }),
+            Err(e) => report.issues.push(SpecIssue {
+                spec_id: id,
+                message: e.to_string(),
+            }),
         }
     }
     report
@@ -75,7 +85,9 @@ fn load_spec(dir: &Path, id: &str) -> Result<Spec, SpecError> {
     let tasks_md = read("tasks.md").map_err(|e| SpecError::Io(format!("tasks.md: {e}")))?;
     let tasks = parse_tasks(&tasks_md)?;
     let waves = waves(&tasks)?;
-    let requirements = read("requirements.md").map(|md| parse_requirements(&md)).unwrap_or_default();
+    let requirements = read("requirements.md")
+        .map(|md| parse_requirements(&md))
+        .unwrap_or_default();
     Ok(Spec {
         id: id.to_string(),
         spec_path: format!(".kiro/specs/{id}"),
@@ -99,9 +111,24 @@ mod tests {
     #[test]
     fn scan_loads_good_specs_and_reports_bad_ones() {
         let root = tempfile::tempdir().unwrap();
-        write(root.path(), "good", "tasks.md", "- [x] `1` a\n- [ ] `2` b depends_on: [1]\n");
-        write(root.path(), "good", "requirements.md", "- **REQ-1:** WHEN x, THE SYSTEM SHALL y.\n");
-        write(root.path(), "cyclic", "tasks.md", "- [ ] `1` a depends_on: [2]\n- [ ] `2` b depends_on: [1]\n");
+        write(
+            root.path(),
+            "good",
+            "tasks.md",
+            "- [x] `1` a\n- [ ] `2` b depends_on: [1]\n",
+        );
+        write(
+            root.path(),
+            "good",
+            "requirements.md",
+            "- **REQ-1:** WHEN x, THE SYSTEM SHALL y.\n",
+        );
+        write(
+            root.path(),
+            "cyclic",
+            "tasks.md",
+            "- [ ] `1` a depends_on: [2]\n- [ ] `2` b depends_on: [1]\n",
+        );
         let r = scan(root.path());
         assert_eq!(r.specs.len(), 1);
         assert_eq!(r.specs[0].spec_path, ".kiro/specs/good");
@@ -122,7 +149,11 @@ mod tests {
     fn repo_phase1_spec_parses_into_a_valid_dag() {
         let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
         let r = scan(&root);
-        let spec = r.specs.iter().find(|s| s.id == "phase1-core").expect("phase1-core spec");
+        let spec = r
+            .specs
+            .iter()
+            .find(|s| s.id == "phase1-core")
+            .expect("phase1-core spec");
         assert!(r.issues.is_empty(), "{:?}", r.issues);
         assert!(spec.waves.len() >= 4);
     }

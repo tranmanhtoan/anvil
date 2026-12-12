@@ -2,8 +2,8 @@ use std::path::Path;
 use std::sync::{Arc, Mutex};
 
 use anvil_protocol::{
-    Approval, ApprovalStatus, AutonomyTier, EventKind, Project, Session, SessionEvent, SessionStatus, SpecWaveState,
-    SpecWaveTask,
+    Approval, ApprovalStatus, AutonomyTier, EventKind, Project, Session, SessionEvent,
+    SessionStatus, SpecWaveState, SpecWaveTask,
 };
 use chrono::{DateTime, TimeZone, Utc};
 use rusqlite::{Connection, OptionalExtension, params};
@@ -366,7 +366,11 @@ impl Store {
     pub fn get_setting(&self, key: &str) -> StoreResult<Option<String>> {
         let conn = self.conn.lock().expect("store lock");
         Ok(conn
-            .query_row("SELECT value FROM settings WHERE key = ?1", params![key], |r| r.get(0))
+            .query_row(
+                "SELECT value FROM settings WHERE key = ?1",
+                params![key],
+                |r| r.get(0),
+            )
             .optional()?)
     }
 
@@ -617,10 +621,20 @@ mod tests {
         assert_eq!(child.parent_session_id.as_deref(), Some(root.id.as_str()));
 
         let ev1 = store
-            .append_event(&root.id, EventKind::TurnStart, json!({"prompt": "hi"}), Some("abc123"))
+            .append_event(
+                &root.id,
+                EventKind::TurnStart,
+                json!({"prompt": "hi"}),
+                Some("abc123"),
+            )
             .expect("ev1");
         let ev2 = store
-            .append_event(&root.id, EventKind::TurnComplete, json!({"ok": true}), Some("def456"))
+            .append_event(
+                &root.id,
+                EventKind::TurnComplete,
+                json!({"ok": true}),
+                Some("def456"),
+            )
             .expect("ev2");
         assert!(ev2.seq > ev1.seq);
         assert_eq!(
@@ -661,8 +675,9 @@ mod tests {
         let store = Store::open(&db).unwrap();
         assert_eq!(store.get_setting("ux_tier").unwrap().as_deref(), Some("3"));
         let conn = store.conn.lock().unwrap();
-        let v: i64 = conn.query_row("PRAGMA user_version", [], |r| r.get(0)).unwrap();
+        let v: i64 = conn
+            .query_row("PRAGMA user_version", [], |r| r.get(0))
+            .unwrap();
         assert_eq!(v, MIGRATIONS.len() as i64);
     }
 }
-

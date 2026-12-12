@@ -3,15 +3,16 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::Duration;
 
-use anvil_broker::{Broker, BrokerError, HookBus, TurnRateLimiter};
 use anvil_adapters::{
-    AcpAdapter, AdapterError, AdapterRegistry, CodexAdapter, EngineAdapter, MockReplayAdapter, NdjsonAdapter,
-    TurnInput,
+    AcpAdapter, AdapterError, AdapterRegistry, CodexAdapter, EngineAdapter, MockReplayAdapter,
+    NdjsonAdapter, TurnInput,
 };
+use anvil_broker::{Broker, BrokerError, HookBus, TurnRateLimiter};
 use anvil_protocol::{
-    AdaptersResponse, ApprovalStatus, ApprovalsResponse, ResolveApprovalRequest, AgUiFrame, CreateProjectRequest, CreateSessionRequest, EventKind,
-    ForkSessionRequest, ForkSessionResponse, HandoffPacket, HealthResponse, RewindRequest,
-    RewindResponse, SendTurnRequest, SendTurnResponse, SessionStatus, StateSnapshotResponse,
+    AdaptersResponse, AgUiFrame, ApprovalStatus, ApprovalsResponse, CreateProjectRequest,
+    CreateSessionRequest, EventKind, ForkSessionRequest, ForkSessionResponse, HandoffPacket,
+    HealthResponse, ResolveApprovalRequest, RewindRequest, RewindResponse, SendTurnRequest,
+    SendTurnResponse, SessionStatus, StateSnapshotResponse,
 };
 use anvil_store::{Store, StoreError};
 use anvil_worktree::{WorktreeError, WorktreeManager};
@@ -76,7 +77,9 @@ impl AppState {
             events_tx,
             broker,
             spec_runs: Arc::default(),
-            terminal_shell: std::env::var("ANVIL_TERMINAL_SHELL").ok().filter(|s| !s.is_empty()),
+            terminal_shell: std::env::var("ANVIL_TERMINAL_SHELL")
+                .ok()
+                .filter(|s| !s.is_empty()),
         })
     }
 
@@ -91,16 +94,20 @@ impl AppState {
             .ok_or_else(|| ApiError::BadRequest(format!("unknown engine '{engine_id}'")))?;
         match manifest.transport {
             anvil_protocol::TransportKind::Mock => Ok(Box::new(MockReplayAdapter)),
-            anvil_protocol::TransportKind::AcpStdio => {
-                Ok(Box::new(AcpAdapter::new(manifest.clone(), self.broker.clone())))
-            }
-            anvil_protocol::TransportKind::NativeRpc => {
-                Ok(Box::new(CodexAdapter::new(manifest.clone(), self.broker.clone())))
-            }
-            anvil_protocol::TransportKind::BuiltinLocal => Ok(Box::new(anvil_local_harness::LocalAdapter::new(
+            anvil_protocol::TransportKind::AcpStdio => Ok(Box::new(AcpAdapter::new(
+                manifest.clone(),
                 self.broker.clone(),
-                anvil_local_harness::LocalConfig::from_env(),
             ))),
+            anvil_protocol::TransportKind::NativeRpc => Ok(Box::new(CodexAdapter::new(
+                manifest.clone(),
+                self.broker.clone(),
+            ))),
+            anvil_protocol::TransportKind::BuiltinLocal => {
+                Ok(Box::new(anvil_local_harness::LocalAdapter::new(
+                    self.broker.clone(),
+                    anvil_local_harness::LocalConfig::from_env(),
+                )))
+            }
             anvil_protocol::TransportKind::NdjsonStdio => {
                 Ok(Box::new(NdjsonAdapter::new(manifest.clone())))
             }
@@ -208,13 +215,19 @@ pub fn build_router(state: AppState) -> Router {
         .route("/v1/sessions/{id}/apply", post(ux::apply_session))
         .route("/v1/sessions/{id}/diff", get(ux::session_diff))
         .route("/v1/sessions/{id}/terminal", get(terminal::terminal))
-        .route("/v1/settings", get(ux::get_settings).post(ux::update_settings))
+        .route(
+            "/v1/settings",
+            get(ux::get_settings).post(ux::update_settings),
+        )
         .route("/v1/specs", get(specs::list_specs))
         .route("/v1/specs/scan", post(specs::scan_specs))
         .route("/v1/specs/{id}/run-wave", post(specs::run_wave))
         .route("/v1/ask", post(ux::ask))
         .route("/v1/current", get(ux::current))
-        .layer(axum::middleware::from_fn_with_state(state.clone(), auth::require_token))
+        .layer(axum::middleware::from_fn_with_state(
+            state.clone(),
+            auth::require_token,
+        ))
         // Outermost, so CORS preflights are answered before the token check.
         .layer(auth::cors_layer(&state.cors_origins))
         .with_state(state)
@@ -235,7 +248,9 @@ async fn list_adapters(State(state): State<AppState>) -> Json<AdaptersResponse> 
     })
 }
 
-async fn adapters_health(State(state): State<AppState>) -> Json<anvil_protocol::AdaptersHealthResponse> {
+async fn adapters_health(
+    State(state): State<AppState>,
+) -> Json<anvil_protocol::AdaptersHealthResponse> {
     Json(anvil_protocol::AdaptersHealthResponse {
         adapters: anvil_adapters::check_health(state.adapters.list()).await,
     })
@@ -350,7 +365,9 @@ async fn create_project(
         )));
     }
     let branch = req.default_branch.unwrap_or_else(|| "main".to_string());
-    let project = state.store.create_project(req.name, req.root_path, branch)?;
+    let project = state
+        .store
+        .create_project(req.name, req.root_path, branch)?;
     Ok((StatusCode::CREATED, Json(project)))
 }
 
@@ -401,7 +418,9 @@ async fn create_session(
         json!({ "phase": "worktree_initialized", "branch": lease.branch }),
         Some(&lease.initial_sha),
     )?;
-    state.emit(AgUiFrame::SessionCreated { session: session.clone() });
+    state.emit(AgUiFrame::SessionCreated {
+        session: session.clone(),
+    });
     state.emit(AgUiFrame::SessionEvent { event: init_ev });
     Ok((StatusCode::CREATED, Json(session)))
 }
@@ -433,7 +452,10 @@ async fn send_turn(
         ));
     }
     state.broker.check_turn(&session.id).map_err(|retry| {
-        ApiError::TooManyRequests(format!("turn rate limit hit; retry in {}s", retry.as_secs() + 1))
+        ApiError::TooManyRequests(format!(
+            "turn rate limit hit; retry in {}s",
+            retry.as_secs() + 1
+        ))
     })?;
     if let Some(limit) = session.budget_limit_usd {
         if session.spent_usd >= limit {
@@ -493,7 +515,9 @@ async fn send_turn(
             let post_sha = shadow.snapshot("post-turn")?;
             let changed = shadow.changed_files(&pre_sha, Some(&post_sha))?;
             if output.cost_usd > 0.0 {
-                let _ = state.store.add_session_spend(&session.id, output.cost_usd)?;
+                let _ = state
+                    .store
+                    .add_session_spend(&session.id, output.cost_usd)?;
             }
             let done_ev = state.store.append_event(
                 &session.id,
@@ -590,10 +614,9 @@ async fn fork_session(
 
     let from_sha = match req.from_sha {
         Some(sha) => sha,
-        None => state
-            .store
-            .latest_shadow_sha(&source.id)?
-            .ok_or_else(|| ApiError::BadRequest("source session has no shadow checkpoint".into()))?,
+        None => state.store.latest_shadow_sha(&source.id)?.ok_or_else(|| {
+            ApiError::BadRequest("source session has no shadow checkpoint".into())
+        })?,
     };
 
     let events = state.store.list_events(&source.id, 0)?;
@@ -637,7 +660,9 @@ async fn fork_session(
         serde_json::to_value(&handoff).unwrap_or(json!({})),
         Some(&forked_wt.initial_sha),
     )?;
-    state.emit(AgUiFrame::SessionCreated { session: child.clone() });
+    state.emit(AgUiFrame::SessionCreated {
+        session: child.clone(),
+    });
     state.emit(AgUiFrame::SessionEvent { event: ev });
 
     Ok((
@@ -660,7 +685,10 @@ mod tests {
             reqwest::header::AUTHORIZATION,
             format!("Bearer {token}").parse().unwrap(),
         );
-        reqwest::Client::builder().default_headers(headers).build().unwrap()
+        reqwest::Client::builder()
+            .default_headers(headers)
+            .build()
+            .unwrap()
     }
 
     #[tokio::test]
@@ -680,9 +708,20 @@ mod tests {
         let anon = reqwest::Client::new();
 
         // Health stays open so clients can detect the daemon.
-        assert!(anon.get(format!("{base}/v1/health")).send().await.unwrap().status().is_success());
+        assert!(
+            anon.get(format!("{base}/v1/health"))
+                .send()
+                .await
+                .unwrap()
+                .status()
+                .is_success()
+        );
         // Everything else needs the token.
-        let r = anon.get(format!("{base}/v1/projects")).send().await.unwrap();
+        let r = anon
+            .get(format!("{base}/v1/projects"))
+            .send()
+            .await
+            .unwrap();
         assert_eq!(r.status(), StatusCode::UNAUTHORIZED);
         let r = anon
             .get(format!("{base}/v1/projects"))
@@ -691,12 +730,25 @@ mod tests {
             .await
             .unwrap();
         assert_eq!(r.status(), StatusCode::UNAUTHORIZED);
-        let r = anon.get(format!("{base}/v1/projects")).bearer_auth(&*token).send().await.unwrap();
+        let r = anon
+            .get(format!("{base}/v1/projects"))
+            .bearer_auth(&*token)
+            .send()
+            .await
+            .unwrap();
         assert!(r.status().is_success());
         // `?token=` is accepted only on the SSE stream.
-        let r = anon.get(format!("{base}/v1/projects?token={token}")).send().await.unwrap();
+        let r = anon
+            .get(format!("{base}/v1/projects?token={token}"))
+            .send()
+            .await
+            .unwrap();
         assert_eq!(r.status(), StatusCode::UNAUTHORIZED);
-        let r = anon.get(format!("{base}/v1/stream?token={token}")).send().await.unwrap();
+        let r = anon
+            .get(format!("{base}/v1/stream?token={token}"))
+            .send()
+            .await
+            .unwrap();
         assert!(r.status().is_success());
         drop(r);
 
@@ -717,7 +769,10 @@ mod tests {
                     .map(|v| v.to_str().unwrap().to_string())
             }
         };
-        assert_eq!(acao("http://127.0.0.1:7700").await.as_deref(), Some("http://127.0.0.1:7700"));
+        assert_eq!(
+            acao("http://127.0.0.1:7700").await.as_deref(),
+            Some("http://127.0.0.1:7700")
+        );
         assert_eq!(acao("https://evil.example").await, None);
     }
 
@@ -741,11 +796,28 @@ mod tests {
         let root = repo.path().to_string_lossy().to_string();
 
         // Tier: default 1, invalid rejected, 2 => medium autonomy for new sessions.
-        let s: SettingsResponse = client.get(format!("{base}/v1/settings")).send().await.unwrap().json().await.unwrap();
+        let s: SettingsResponse = client
+            .get(format!("{base}/v1/settings"))
+            .send()
+            .await
+            .unwrap()
+            .json()
+            .await
+            .unwrap();
         assert_eq!(s.ux_tier.0, 1);
-        let bad = client.post(format!("{base}/v1/settings")).json(&UpdateSettingsRequest { ux_tier: 5 }).send().await.unwrap();
+        let bad = client
+            .post(format!("{base}/v1/settings"))
+            .json(&UpdateSettingsRequest { ux_tier: 5 })
+            .send()
+            .await
+            .unwrap();
         assert_eq!(bad.status(), StatusCode::BAD_REQUEST);
-        client.post(format!("{base}/v1/settings")).json(&UpdateSettingsRequest { ux_tier: 2 }).send().await.unwrap();
+        client
+            .post(format!("{base}/v1/settings"))
+            .json(&UpdateSettingsRequest { ux_tier: 2 })
+            .send()
+            .await
+            .unwrap();
 
         let ask = |prompt: &str| AskRequest {
             root_path: root.clone(),
@@ -753,12 +825,29 @@ mod tests {
             engine_id: Some("mock".into()),
             new_session: false,
         };
-        let first: AskResponse = client.post(format!("{base}/v1/ask")).json(&ask("write:feature.rs:pub fn a() {}\n"))
-            .send().await.unwrap().json().await.unwrap();
+        let first: AskResponse = client
+            .post(format!("{base}/v1/ask"))
+            .json(&ask("write:feature.rs:pub fn a() {}\n"))
+            .send()
+            .await
+            .unwrap()
+            .json()
+            .await
+            .unwrap();
         assert!(first.created_session);
-        assert_eq!(first.session.autonomy_tier, anvil_protocol::AutonomyTier::Medium);
-        let second: AskResponse = client.post(format!("{base}/v1/ask")).json(&ask("write:src/b.rs:fn b() {}\n"))
-            .send().await.unwrap().json().await.unwrap();
+        assert_eq!(
+            first.session.autonomy_tier,
+            anvil_protocol::AutonomyTier::Medium
+        );
+        let second: AskResponse = client
+            .post(format!("{base}/v1/ask"))
+            .json(&ask("write:src/b.rs:fn b() {}\n"))
+            .send()
+            .await
+            .unwrap()
+            .json()
+            .await
+            .unwrap();
         assert!(!second.created_session);
         assert_eq!(second.session.id, first.session.id);
         // Nothing reached the user's repo yet.
@@ -766,42 +855,92 @@ mod tests {
         // The review diff shows the session's changes without touching the user's repo.
         let diff: anvil_protocol::SessionDiffResponse = client
             .get(format!("{base}/v1/sessions/{}/diff", first.session.id))
-            .send().await.unwrap().json().await.unwrap();
+            .send()
+            .await
+            .unwrap()
+            .json()
+            .await
+            .unwrap();
         assert_eq!(diff.files, ["feature.rs", "src/b.rs"]);
-        assert!(diff.diff.contains("+++ b/feature.rs") && diff.diff.contains("+pub fn a() {}"), "{}", diff.diff);
+        assert!(
+            diff.diff.contains("+++ b/feature.rs") && diff.diff.contains("+pub fn a() {}"),
+            "{}",
+            diff.diff
+        );
         assert!(!repo.path().join("feature.rs").exists());
 
-        let cur: CurrentResponse = client.get(format!("{base}/v1/current")).query(&[("root", root.as_str())])
-            .send().await.unwrap().json().await.unwrap();
+        let cur: CurrentResponse = client
+            .get(format!("{base}/v1/current"))
+            .query(&[("root", root.as_str())])
+            .send()
+            .await
+            .unwrap()
+            .json()
+            .await
+            .unwrap();
         assert_eq!(cur.session.unwrap().id, first.session.id);
 
         let sid = first.session.id.clone();
-        let applied: ApplySessionResponse = client.post(format!("{base}/v1/sessions/{sid}/apply"))
-            .send().await.unwrap().json().await.unwrap();
+        let applied: ApplySessionResponse = client
+            .post(format!("{base}/v1/sessions/{sid}/apply"))
+            .send()
+            .await
+            .unwrap()
+            .json()
+            .await
+            .unwrap();
         assert!(applied.applied);
         let mut files = applied.files.clone();
         files.sort();
         assert_eq!(files, ["feature.rs", "src/b.rs"]);
         // The mock adapter trims the prompt, so no trailing newline.
-        assert_eq!(std::fs::read_to_string(repo.path().join("feature.rs")).unwrap(), "pub fn a() {}");
+        assert_eq!(
+            std::fs::read_to_string(repo.path().join("feature.rs")).unwrap(),
+            "pub fn a() {}"
+        );
         assert!(repo.path().join("src/b.rs").exists());
         assert!(!Path::new(&first.session.worktree_path).exists());
 
         // Applied sessions are closed.
-        let again = client.post(format!("{base}/v1/sessions/{sid}/apply")).send().await.unwrap();
+        let again = client
+            .post(format!("{base}/v1/sessions/{sid}/apply"))
+            .send()
+            .await
+            .unwrap();
         assert_eq!(again.status(), StatusCode::CONFLICT);
-        let turn = client.post(format!("{base}/v1/sessions/{sid}/turn"))
-            .json(&SendTurnRequest { prompt: "hi".into() }).send().await.unwrap();
+        let turn = client
+            .post(format!("{base}/v1/sessions/{sid}/turn"))
+            .json(&SendTurnRequest {
+                prompt: "hi".into(),
+            })
+            .send()
+            .await
+            .unwrap();
         assert_eq!(turn.status(), StatusCode::CONFLICT);
-        let cur: CurrentResponse = client.get(format!("{base}/v1/current")).query(&[("root", root.as_str())])
-            .send().await.unwrap().json().await.unwrap();
+        let cur: CurrentResponse = client
+            .get(format!("{base}/v1/current"))
+            .query(&[("root", root.as_str())])
+            .send()
+            .await
+            .unwrap()
+            .json()
+            .await
+            .unwrap();
         assert!(cur.session.is_none() && cur.project.is_some());
 
         // Not a git repo.
         let plain = tempfile::tempdir().unwrap();
-        let r = client.post(format!("{base}/v1/ask"))
-            .json(&AskRequest { root_path: plain.path().to_string_lossy().into(), prompt: "x".into(), engine_id: Some("mock".into()), new_session: false })
-            .send().await.unwrap();
+        let r = client
+            .post(format!("{base}/v1/ask"))
+            .json(&AskRequest {
+                root_path: plain.path().to_string_lossy().into(),
+                prompt: "x".into(),
+                engine_id: Some("mock".into()),
+                new_session: false,
+            })
+            .send()
+            .await
+            .unwrap();
         assert_eq!(r.status(), StatusCode::BAD_REQUEST);
     }
 
@@ -856,20 +995,35 @@ mod tests {
         assert!(h.adapters_loaded >= 6);
         let health: anvil_protocol::AdaptersHealthResponse = client
             .get(format!("{base}/v1/adapters/health"))
-            .send().await.unwrap().json().await.unwrap();
+            .send()
+            .await
+            .unwrap()
+            .json()
+            .await
+            .unwrap();
         let mock = health.adapters.iter().find(|a| a.id == "mock").unwrap();
         assert!(mock.ok && mock.installed);
         assert_eq!(health.adapters.len(), h.adapters_loaded);
         let pf: anvil_protocol::PreflightReport = client
             .get(format!("{base}/v1/preflight?wait=true"))
-            .send().await.unwrap().json().await.unwrap();
+            .send()
+            .await
+            .unwrap()
+            .json()
+            .await
+            .unwrap();
         assert_eq!(pf.phase, 2);
         assert_eq!(pf.engines.len(), h.adapters_loaded);
         let mock = pf.engines.iter().find(|e| e.id == "mock").unwrap();
         assert_eq!(mock.status, anvil_protocol::EngineStatus::Builtin);
         let pf: anvil_protocol::PreflightReport = client
             .get(format!("{base}/v1/preflight"))
-            .send().await.unwrap().json().await.unwrap();
+            .send()
+            .await
+            .unwrap()
+            .json()
+            .await
+            .unwrap();
         assert_eq!(pf.phase, 1);
 
         // 2. Register project
@@ -953,9 +1107,11 @@ mod tests {
             Some(sess.id.as_str())
         );
         assert!(forked.handoff.files.contains(&"feature.rs".to_string()));
-        assert!(Path::new(&forked.session.worktree_path)
-            .join("feature.rs")
-            .exists());
+        assert!(
+            Path::new(&forked.session.worktree_path)
+                .join("feature.rs")
+                .exists()
+        );
 
         // 6. Rewind original mock session back to init_sha
         let rewound: RewindResponse = client
@@ -972,9 +1128,11 @@ mod tests {
         assert_eq!(rewound.restored_sha, init_sha);
         assert!(!Path::new(&sess.worktree_path).join("feature.rs").exists());
         // Forked worktree still intact!
-        assert!(Path::new(&forked.session.worktree_path)
-            .join("feature.rs")
-            .exists());
+        assert!(
+            Path::new(&forked.session.worktree_path)
+                .join("feature.rs")
+                .exists()
+        );
     }
 
     #[tokio::test]
@@ -986,7 +1144,15 @@ mod tests {
         let p = state.store.create_project("p", "/tmp/p", "main").unwrap();
         let s = state
             .store
-            .create_session(&p.id, None, "mock", "wt", "/tmp/wt", anvil_protocol::AutonomyTier::Low, None)
+            .create_session(
+                &p.id,
+                None,
+                "mock",
+                "wt",
+                "/tmp/wt",
+                anvil_protocol::AutonomyTier::Low,
+                None,
+            )
             .unwrap();
         let broker = state.broker.clone();
         let token = state.token.clone();
@@ -1008,7 +1174,12 @@ mod tests {
         let pending = loop {
             let r: ApprovalsResponse = client
                 .get(format!("{base}/v1/approvals?status=pending"))
-                .send().await.unwrap().json().await.unwrap();
+                .send()
+                .await
+                .unwrap()
+                .json()
+                .await
+                .unwrap();
             if let Some(a) = r.approvals.into_iter().next() {
                 break a;
             }
@@ -1016,12 +1187,36 @@ mod tests {
         };
         assert_eq!(pending.subject, "cargo build");
         let url = format!("{base}/v1/approvals/{}/resolve", pending.id);
-        let ok = client.post(&url).json(&ResolveApprovalRequest { approve: true, note: None }).send().await.unwrap();
+        let ok = client
+            .post(&url)
+            .json(&ResolveApprovalRequest {
+                approve: true,
+                note: None,
+            })
+            .send()
+            .await
+            .unwrap();
         assert!(ok.status().is_success());
         assert!(matches!(task.await.unwrap(), Verdict::Allowed { .. }));
-        let again = client.post(&url).json(&ResolveApprovalRequest { approve: false, note: None }).send().await.unwrap();
+        let again = client
+            .post(&url)
+            .json(&ResolveApprovalRequest {
+                approve: false,
+                note: None,
+            })
+            .send()
+            .await
+            .unwrap();
         assert_eq!(again.status(), StatusCode::CONFLICT);
-        let missing = client.post(format!("{base}/v1/approvals/nope/resolve")).json(&ResolveApprovalRequest { approve: true, note: None }).send().await.unwrap();
+        let missing = client
+            .post(format!("{base}/v1/approvals/nope/resolve"))
+            .json(&ResolveApprovalRequest {
+                approve: true,
+                note: None,
+            })
+            .send()
+            .await
+            .unwrap();
         assert_eq!(missing.status(), StatusCode::NOT_FOUND);
     }
 
@@ -1038,7 +1233,15 @@ mod tests {
             std::fs::write(dir.join("tasks.md"), tasks).unwrap();
         }
         for args in [vec!["add", "."], vec!["commit", "-m", "specs"]] {
-            assert!(Command::new("git").current_dir(repo.path()).args(&args).output().unwrap().status.success());
+            assert!(
+                Command::new("git")
+                    .current_dir(repo.path())
+                    .args(&args)
+                    .output()
+                    .unwrap()
+                    .status
+                    .success()
+            );
         }
         let adapters_dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../adapters");
         let state = AppState::new(data.path(), &adapters_dir).expect("app state");
@@ -1049,60 +1252,135 @@ mod tests {
         let base = format!("http://{}", listener.local_addr().unwrap());
         tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
         let client = authed_client(&token);
-        let project = SpecProjectRef { project_id: None, root_path: Some(repo.path().to_string_lossy().into()) };
+        let project = SpecProjectRef {
+            project_id: None,
+            root_path: Some(repo.path().to_string_lossy().into()),
+        };
 
-        let scanned: SpecsResponse = client.post(format!("{base}/v1/specs/scan")).json(&project)
-            .send().await.unwrap().json().await.unwrap();
+        let scanned: SpecsResponse = client
+            .post(format!("{base}/v1/specs/scan"))
+            .json(&project)
+            .send()
+            .await
+            .unwrap()
+            .json()
+            .await
+            .unwrap();
         assert!(scanned.issues.is_empty());
         let spec = scanned.specs.iter().find(|s| s.id == "stepwise").unwrap();
         assert_eq!(spec.wave_count, 2);
-        let waves: Vec<_> = spec.tasks.iter().map(|t| (t.key.as_str(), t.wave, t.state)).collect();
-        assert_eq!(waves, [("1", 0, SpecWaveState::Pending), ("2", 0, SpecWaveState::Pending), ("3", 1, SpecWaveState::Pending)]);
+        let waves: Vec<_> = spec
+            .tasks
+            .iter()
+            .map(|t| (t.key.as_str(), t.wave, t.state))
+            .collect();
+        assert_eq!(
+            waves,
+            [
+                ("1", 0, SpecWaveState::Pending),
+                ("2", 0, SpecWaveState::Pending),
+                ("3", 1, SpecWaveState::Pending)
+            ]
+        );
         let run = |id: &str, all: bool| {
-            let req = RunWaveRequest { project: SpecProjectRef { project_id: Some(scanned.project_id.clone()), root_path: None }, engine_id: "mock".into(), autonomy_tier: anvil_protocol::AutonomyTier::Medium, all };
+            let req = RunWaveRequest {
+                project: SpecProjectRef {
+                    project_id: Some(scanned.project_id.clone()),
+                    root_path: None,
+                },
+                engine_id: "mock".into(),
+                autonomy_tier: anvil_protocol::AutonomyTier::Medium,
+                all,
+            };
             let url = format!("{base}/v1/specs/{id}/run-wave");
             let client = client.clone();
             async move { client.post(url).json(&req).send().await.unwrap() }
         };
 
         // Wave 1: the two independent tasks run in separate sessions; the dependent one waits.
-        let first: anvil_protocol::RunWaveResponse = run("stepwise", false).await.json().await.unwrap();
+        let first: anvil_protocol::RunWaveResponse =
+            run("stepwise", false).await.json().await.unwrap();
         let keys: Vec<_> = first.runs.iter().map(|r| r.key.as_str()).collect();
         assert_eq!(keys, ["1", "2"]);
-        assert!(first.runs.iter().all(|r| r.round == 1 && r.state == SpecWaveState::Done && r.error.is_none()));
+        assert!(
+            first
+                .runs
+                .iter()
+                .all(|r| r.round == 1 && r.state == SpecWaveState::Done && r.error.is_none())
+        );
         assert_ne!(first.runs[0].session_id, first.runs[1].session_id);
         assert_eq!(first.remaining, 1);
-        let listed: SpecsResponse = client.get(format!("{base}/v1/specs")).query(&[("project_id", scanned.project_id.as_str())])
-            .send().await.unwrap().json().await.unwrap();
-        let state_of = |k: &str| listed.specs.iter().find(|s| s.id == "stepwise").unwrap().tasks.iter().find(|t| t.key == k).unwrap().state;
-        assert_eq!((state_of("1"), state_of("2"), state_of("3")), (SpecWaveState::Done, SpecWaveState::Done, SpecWaveState::Pending));
+        let listed: SpecsResponse = client
+            .get(format!("{base}/v1/specs"))
+            .query(&[("project_id", scanned.project_id.as_str())])
+            .send()
+            .await
+            .unwrap()
+            .json()
+            .await
+            .unwrap();
+        let state_of = |k: &str| {
+            listed
+                .specs
+                .iter()
+                .find(|s| s.id == "stepwise")
+                .unwrap()
+                .tasks
+                .iter()
+                .find(|t| t.key == k)
+                .unwrap()
+                .state
+        };
+        assert_eq!(
+            (state_of("1"), state_of("2"), state_of("3")),
+            (
+                SpecWaveState::Done,
+                SpecWaveState::Done,
+                SpecWaveState::Pending
+            )
+        );
 
         // Wave 2 starts only after both upstream tasks finished.
-        let second: anvil_protocol::RunWaveResponse = run("stepwise", false).await.json().await.unwrap();
+        let second: anvil_protocol::RunWaveResponse =
+            run("stepwise", false).await.json().await.unwrap();
         assert_eq!(second.runs.len(), 1);
         assert_eq!(second.runs[0].key, "3");
         assert_eq!(second.remaining, 0);
         let upstream_done = first.runs.iter().map(|r| r.finished_at).max().unwrap();
         assert!(second.runs[0].started_at >= upstream_done);
-        let again: anvil_protocol::RunWaveResponse = run("stepwise", false).await.json().await.unwrap();
+        let again: anvil_protocol::RunWaveResponse =
+            run("stepwise", false).await.json().await.unwrap();
         assert!(again.runs.is_empty());
 
         // `all` walks both waves in one call.
         let auto: anvil_protocol::RunWaveResponse = run("auto", true).await.json().await.unwrap();
-        let rounds: Vec<_> = auto.runs.iter().map(|r| (r.key.as_str(), r.round)).collect();
+        let rounds: Vec<_> = auto
+            .runs
+            .iter()
+            .map(|r| (r.key.as_str(), r.round))
+            .collect();
         assert_eq!(rounds, [("1", 1), ("2", 1), ("3", 2)]);
         assert_eq!(auto.remaining, 0);
 
         // Persisted rows: every task has a session and the diamond's dependencies.
         let rows = store.list_spec_waves(&scanned.project_id).unwrap();
         assert_eq!(rows.len(), 6);
-        assert!(rows.iter().all(|r| r.state == SpecWaveState::Done && r.session_id.is_some() && r.assigned_engine.as_deref() == Some("mock")));
-        let third = rows.iter().find(|r| r.spec_path.ends_with("auto") && r.task_key == "3").unwrap();
+        assert!(rows.iter().all(|r| r.state == SpecWaveState::Done
+            && r.session_id.is_some()
+            && r.assigned_engine.as_deref() == Some("mock")));
+        let third = rows
+            .iter()
+            .find(|r| r.spec_path.ends_with("auto") && r.task_key == "3")
+            .unwrap();
         assert_eq!(third.depends_on, vec!["1", "2"]);
         // The task's file landed only in its own worktree, never in the user's repo.
         let sessions = store.list_sessions(Some(&scanned.project_id)).unwrap();
         assert_eq!(sessions.len(), 6);
-        assert!(sessions.iter().any(|s| Path::new(&s.worktree_path).join("a.txt").exists()));
+        assert!(
+            sessions
+                .iter()
+                .any(|s| Path::new(&s.worktree_path).join("a.txt").exists())
+        );
         assert!(!repo.path().join("a.txt").exists());
 
         // Unknown spec and unknown engine.
@@ -1115,7 +1393,9 @@ mod tests {
     async fn terminal_socket_runs_a_shell_in_the_worktree_and_checks_token_and_origin() {
         use futures_util::SinkExt;
         use tokio_tungstenite::connect_async;
-        use tokio_tungstenite::tungstenite::{Error as WsError, Message as WsMessage, client::IntoClientRequest};
+        use tokio_tungstenite::tungstenite::{
+            Error as WsError, Message as WsMessage, client::IntoClientRequest,
+        };
 
         let repo = tempfile::tempdir().unwrap();
         let data = tempfile::tempdir().unwrap();
@@ -1132,13 +1412,36 @@ mod tests {
         let client = authed_client(&token);
         let project: anvil_protocol::Project = client
             .post(format!("{base}/v1/projects"))
-            .json(&CreateProjectRequest { name: "t".into(), root_path: repo.path().to_string_lossy().into(), default_branch: None })
-            .send().await.unwrap().json().await.unwrap();
+            .json(&CreateProjectRequest {
+                name: "t".into(),
+                root_path: repo.path().to_string_lossy().into(),
+                default_branch: None,
+            })
+            .send()
+            .await
+            .unwrap()
+            .json()
+            .await
+            .unwrap();
         let session: anvil_protocol::Session = client
             .post(format!("{base}/v1/sessions"))
-            .json(&CreateSessionRequest { project_id: project.id, engine_id: "mock".into(), autonomy_tier: anvil_protocol::AutonomyTier::Low, budget_limit_usd: None })
-            .send().await.unwrap().json().await.unwrap();
-        let worktree_name = Path::new(&session.worktree_path).file_name().unwrap().to_string_lossy().to_string();
+            .json(&CreateSessionRequest {
+                project_id: project.id,
+                engine_id: "mock".into(),
+                autonomy_tier: anvil_protocol::AutonomyTier::Low,
+                budget_limit_usd: None,
+            })
+            .send()
+            .await
+            .unwrap()
+            .json()
+            .await
+            .unwrap();
+        let worktree_name = Path::new(&session.worktree_path)
+            .file_name()
+            .unwrap()
+            .to_string_lossy()
+            .to_string();
         let url = format!("ws://{addr}/v1/sessions/{}/terminal", session.id);
 
         // No token, wrong token: rejected before the upgrade.
@@ -1149,20 +1452,40 @@ mod tests {
             }
         }
         // A browser page from another origin is refused even with the token.
-        let mut req = format!("{url}?token={token}").into_client_request().unwrap();
-        req.headers_mut().insert("origin", "http://evil.example".parse().unwrap());
+        let mut req = format!("{url}?token={token}")
+            .into_client_request()
+            .unwrap();
+        req.headers_mut()
+            .insert("origin", "http://evil.example".parse().unwrap());
         match connect_async(req).await {
             Err(WsError::Http(res)) => assert_eq!(res.status(), 403),
             other => panic!("expected 403, got {other:?}"),
         }
 
-        let (mut ws, _) = connect_async(format!("{url}?token={token}")).await.expect("connect");
-        ws.send(WsMessage::Text(r#"{"type":"resize","cols":100,"rows":30}"#.into())).await.unwrap();
-        ws.send(WsMessage::Binary(b"echo anvil-pty-$((20+22)); pwd; stty size\n".to_vec().into())).await.unwrap();
+        let (mut ws, _) = connect_async(format!("{url}?token={token}"))
+            .await
+            .expect("connect");
+        ws.send(WsMessage::Text(
+            r#"{"type":"resize","cols":100,"rows":30}"#.into(),
+        ))
+        .await
+        .unwrap();
+        ws.send(WsMessage::Binary(
+            b"echo anvil-pty-$((20+22)); pwd; stty size\n"
+                .to_vec()
+                .into(),
+        ))
+        .await
+        .unwrap();
         let mut seen = String::new();
         let deadline = tokio::time::Instant::now() + Duration::from_secs(10);
-        while !(seen.contains("anvil-pty-42") && seen.contains(&worktree_name) && seen.contains("30 100")) {
-            let next = tokio::time::timeout_at(deadline, ws.next()).await.unwrap_or_else(|_| panic!("timed out; saw {seen:?}"));
+        while !(seen.contains("anvil-pty-42")
+            && seen.contains(&worktree_name)
+            && seen.contains("30 100"))
+        {
+            let next = tokio::time::timeout_at(deadline, ws.next())
+                .await
+                .unwrap_or_else(|_| panic!("timed out; saw {seen:?}"));
             match next {
                 Some(Ok(WsMessage::Binary(b))) => seen.push_str(&String::from_utf8_lossy(&b)),
                 Some(Ok(_)) => {}
@@ -1170,7 +1493,9 @@ mod tests {
             }
         }
         // Exiting the shell closes the socket.
-        ws.send(WsMessage::Binary(b"exit\n".to_vec().into())).await.unwrap();
+        ws.send(WsMessage::Binary(b"exit\n".to_vec().into()))
+            .await
+            .unwrap();
         let end = tokio::time::timeout(Duration::from_secs(10), async {
             while let Some(Ok(m)) = ws.next().await {
                 if m.is_close() {

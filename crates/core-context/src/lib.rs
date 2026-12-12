@@ -33,12 +33,29 @@ mod tests {
     fn map_ranks_shared_code_first_and_respects_gitignore() {
         let root = tempfile::tempdir().unwrap();
         write(root.path(), ".gitignore", "ignored/\n");
-        write(root.path(), "src/core.rs", "pub struct Engine;\npub fn start_engine() {}\n");
-        write(root.path(), "src/a.rs", "fn a() { start_engine(); let _ = Engine; }\n");
+        write(
+            root.path(),
+            "src/core.rs",
+            "pub struct Engine;\npub fn start_engine() {}\n",
+        );
+        write(
+            root.path(),
+            "src/a.rs",
+            "fn a() { start_engine(); let _ = Engine; }\n",
+        );
         write(root.path(), "src/b.py", "def b():\n    start_engine()\n");
-        write(root.path(), "ignored/skip.rs", "pub fn skipped_symbol() {}\n");
+        write(
+            root.path(),
+            "ignored/skip.rs",
+            "pub fn skipped_symbol() {}\n",
+        );
         let map = build_repo_map(root.path(), &RepoMapOptions::default()).unwrap();
-        assert!(map.text.starts_with("src/core.rs:\n  pub struct Engine;\n  pub fn start_engine()\n"), "{}", map.text);
+        assert!(
+            map.text
+                .starts_with("src/core.rs:\n  pub struct Engine;\n  pub fn start_engine()\n"),
+            "{}",
+            map.text
+        );
         assert!(!map.text.contains("skipped_symbol"));
         assert_eq!(map.files_total, 3);
         assert_eq!(map.files_shown, 3);
@@ -48,14 +65,24 @@ mod tests {
     fn budget_is_never_exceeded_and_focus_reorders() {
         let root = tempfile::tempdir().unwrap();
         for i in 0..40 {
-            write(root.path(), &format!("src/m{i:02}.rs"), &format!("pub fn func_number_{i:02}() {{}}\npub struct Type{i:02};\n"));
+            write(
+                root.path(),
+                &format!("src/m{i:02}.rs"),
+                &format!("pub fn func_number_{i:02}() {{}}\npub struct Type{i:02};\n"),
+            );
         }
         write(root.path(), "src/user.rs", "fn u() { func_number_07(); }\n");
-        let small = RepoMapOptions { token_budget: 60, ..Default::default() };
+        let small = RepoMapOptions {
+            token_budget: 60,
+            ..Default::default()
+        };
         let map = build_repo_map(root.path(), &small).unwrap();
         assert!(map.tokens <= 60, "{} tokens", map.tokens);
         assert!(map.files_shown < map.files_total);
-        let focused = RepoMapOptions { focus: vec!["src/user.rs".into()], ..small };
+        let focused = RepoMapOptions {
+            focus: vec!["src/user.rs".into()],
+            ..small
+        };
         let map = build_repo_map(root.path(), &focused).unwrap();
         assert!(map.text.starts_with("src/m07.rs:"), "{}", map.text);
         assert!(!map.text.contains("src/user.rs"));
@@ -68,7 +95,11 @@ mod tests {
         let first = build_repo_map(&root, &opts).unwrap();
         let second = build_repo_map(&root, &opts).unwrap();
         assert_eq!(first.text, second.text);
-        assert!(first.tokens <= opts.token_budget && first.tokens > opts.token_budget / 2, "{} tokens", first.tokens);
+        assert!(
+            first.tokens <= opts.token_budget && first.tokens > opts.token_budget / 2,
+            "{} tokens",
+            first.tokens
+        );
         assert!(first.files_total > 20);
         assert!(!first.text.contains("target/"));
     }

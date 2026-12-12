@@ -74,7 +74,10 @@ fn find_project(state: &AppState, root: &Path) -> Result<Option<Project>, ApiErr
 }
 
 /// The project for the git top-level of `root_path`, registered on first use.
-pub(crate) async fn project_for_root(state: &AppState, root_path: &str) -> Result<Project, ApiError> {
+pub(crate) async fn project_for_root(
+    state: &AppState,
+    root_path: &str,
+) -> Result<Project, ApiError> {
     let root = git_toplevel(Path::new(root_path)).await?;
     if let Some(p) = find_project(state, &root)? {
         return Ok(p);
@@ -83,7 +86,9 @@ pub(crate) async fn project_for_root(state: &AppState, root_path: &str) -> Resul
         .file_name()
         .map(|n| n.to_string_lossy().into_owned())
         .unwrap_or_else(|| "project".into());
-    Ok(state.store.create_project(name, root.to_string_lossy(), "main")?)
+    Ok(state
+        .store
+        .create_project(name, root.to_string_lossy(), "main")?)
 }
 
 /// Newest session of the project that has not been applied (sessions are listed newest first).
@@ -123,8 +128,12 @@ pub(crate) async fn ask(
                         .filter(|m| ASK_ENGINE_ORDER.contains(&m.id.as_str()))
                         .collect();
                     // Engines only; skip the local LLM port probe.
-                    let env = ScanEnv { llm_ports: Vec::new(), ..ScanEnv::from_os(None) };
-                    let report = scan_phase2(&candidates, scan_phase1(&candidates, &env).await).await;
+                    let env = ScanEnv {
+                        llm_ports: Vec::new(),
+                        ..ScanEnv::from_os(None)
+                    };
+                    let report =
+                        scan_phase2(&candidates, scan_phase1(&candidates, &env).await).await;
                     pick_engine(&report).ok_or_else(|| {
                         ApiError::BadRequest(
                             "no coding agent is ready. Run `anvil doctor` to see what is \
@@ -171,7 +180,10 @@ pub(crate) async fn current(
     Query(q): Query<CurrentQuery>,
 ) -> Result<Json<CurrentResponse>, ApiError> {
     let Ok(root) = git_toplevel(Path::new(&q.root)).await else {
-        return Ok(Json(CurrentResponse { project: None, session: None }));
+        return Ok(Json(CurrentResponse {
+            project: None,
+            session: None,
+        }));
     };
     let project = find_project(&state, &root)?;
     let session = match &project {
@@ -189,9 +201,13 @@ pub(crate) async fn apply_session(
 ) -> Result<Json<ApplySessionResponse>, ApiError> {
     let session = state.store.get_session(&id)?;
     match session.status {
-        SessionStatus::Done => return Err(ApiError::Conflict("session was already applied".into())),
+        SessionStatus::Done => {
+            return Err(ApiError::Conflict("session was already applied".into()));
+        }
         SessionStatus::Running => {
-            return Err(ApiError::Conflict("a turn is still running in this session".into()));
+            return Err(ApiError::Conflict(
+                "a turn is still running in this session".into(),
+            ));
         }
         _ => {}
     }
@@ -200,15 +216,21 @@ pub(crate) async fn apply_session(
     let wt = PathBuf::from(&session.worktree_path);
     let (patch, files) = state.worktrees.export_patch(&root, &wt)?;
     if patch.is_empty() {
-        return Ok(Json(ApplySessionResponse { files: Vec::new(), applied: false }));
+        return Ok(Json(ApplySessionResponse {
+            files: Vec::new(),
+            applied: false,
+        }));
     }
-    state.worktrees.apply_to_root(&root, &patch).map_err(|e| match e {
-        WorktreeError::Git { stderr, .. } => ApiError::Conflict(format!(
-            "the changes no longer apply cleanly to {}: {stderr}",
-            root.display()
-        )),
-        other => other.into(),
-    })?;
+    state
+        .worktrees
+        .apply_to_root(&root, &patch)
+        .map_err(|e| match e {
+            WorktreeError::Git { stderr, .. } => ApiError::Conflict(format!(
+                "the changes no longer apply cleanly to {}: {stderr}",
+                root.display()
+            )),
+            other => other.into(),
+        })?;
     state.worktrees.remove(&root, &wt)?;
     let ev = state.store.append_event(
         &session.id,
@@ -217,12 +239,17 @@ pub(crate) async fn apply_session(
         None,
     )?;
     state.emit(AgUiFrame::SessionEvent { event: ev });
-    state.store.update_session_status(&session.id, SessionStatus::Done)?;
+    state
+        .store
+        .update_session_status(&session.id, SessionStatus::Done)?;
     state.emit(AgUiFrame::SessionStatusChanged {
         session_id: session.id.clone(),
         status: SessionStatus::Done,
     });
-    Ok(Json(ApplySessionResponse { files, applied: true }))
+    Ok(Json(ApplySessionResponse {
+        files,
+        applied: true,
+    }))
 }
 
 /// `GET /v1/sessions/{id}/diff`: the session's changes against the user's HEAD, for review.
@@ -232,12 +259,15 @@ pub(crate) async fn session_diff(
 ) -> Result<Json<anvil_protocol::SessionDiffResponse>, ApiError> {
     let session = state.store.get_session(&id)?;
     if session.status == SessionStatus::Done {
-        return Err(ApiError::Conflict("session was applied; its worktree no longer exists".into()));
+        return Err(ApiError::Conflict(
+            "session was applied; its worktree no longer exists".into(),
+        ));
     }
     let project = state.store.get_project(&session.project_id)?;
-    let (patch, files) = state
-        .worktrees
-        .export_patch(Path::new(&project.root_path), Path::new(&session.worktree_path))?;
+    let (patch, files) = state.worktrees.export_patch(
+        Path::new(&project.root_path),
+        Path::new(&session.worktree_path),
+    )?;
     Ok(Json(anvil_protocol::SessionDiffResponse {
         files,
         diff: String::from_utf8_lossy(&patch).into_owned(),
@@ -247,7 +277,9 @@ pub(crate) async fn session_diff(
 pub(crate) async fn get_settings(
     State(state): State<AppState>,
 ) -> Result<Json<SettingsResponse>, ApiError> {
-    Ok(Json(SettingsResponse { ux_tier: tier(&state)? }))
+    Ok(Json(SettingsResponse {
+        ux_tier: tier(&state)?,
+    }))
 }
 
 pub(crate) async fn update_settings(
@@ -289,8 +321,16 @@ mod tests {
     #[test]
     fn pick_engine_prefers_order_and_skips_unready_and_mock() {
         use EngineStatus::*;
-        let r = report(&[("mock", Builtin), ("antigravity", Ready), ("kiro", WslAvailable), ("codex", Unhealthy)]);
+        let r = report(&[
+            ("mock", Builtin),
+            ("antigravity", Ready),
+            ("kiro", WslAvailable),
+            ("codex", Unhealthy),
+        ]);
         assert_eq!(pick_engine(&r).as_deref(), Some("kiro"));
-        assert_eq!(pick_engine(&report(&[("mock", Builtin), ("codex", MissingBinary)])), None);
+        assert_eq!(
+            pick_engine(&report(&[("mock", Builtin), ("codex", MissingBinary)])),
+            None
+        );
     }
 }

@@ -90,7 +90,10 @@ impl HookBus {
         if let Ok(rd) = std::fs::read_dir(root.join(".kiro/hooks")) {
             let mut paths: Vec<_> = rd.flatten().map(|e| e.path()).collect();
             paths.sort();
-            for p in paths.iter().filter(|p| p.extension().is_some_and(|e| e == "json")) {
+            for p in paths
+                .iter()
+                .filter(|p| p.extension().is_some_and(|e| e == "json"))
+            {
                 let text = std::fs::read_to_string(p).map_err(|e| cfg(p, e.to_string()))?;
                 let v: serde_json::Value =
                     serde_json::from_str(&text).map_err(|e| cfg(p, e.to_string()))?;
@@ -110,7 +113,8 @@ impl HookBus {
         }
         let toml_path = root.join(".anvil/hooks.toml");
         if let Ok(text) = std::fs::read_to_string(&toml_path) {
-            let parsed: TomlHooks = toml::from_str(&text).map_err(|e| cfg(&toml_path, e.to_string()))?;
+            let parsed: TomlHooks =
+                toml::from_str(&text).map_err(|e| cfg(&toml_path, e.to_string()))?;
             hooks.extend(parsed.hook);
         }
         Self::new(hooks)
@@ -144,12 +148,16 @@ impl HookBus {
             }
             let res = run_one(hook, trigger, subject, cwd, depth).await;
             match res {
-                Exit::Done { code: 0, stdout, .. } => {
+                Exit::Done {
+                    code: 0, stdout, ..
+                } => {
                     if !stdout.trim().is_empty() {
                         context.push(stdout.trim_end().to_string());
                     }
                 }
-                Exit::Done { code: 2, stderr, .. } => {
+                Exit::Done {
+                    code: 2, stderr, ..
+                } => {
                     return Ok(HookOutcome::Block {
                         hook: hook.name.clone(),
                         reason: stderr.trim_end().to_string(),
@@ -158,7 +166,10 @@ impl HookBus {
                 // ponytail: other non-zero exits are non-blocking, as with exit 1 in most hook systems.
                 Exit::Done { .. } => {}
                 Exit::Failed(reason) if trigger.is_pre() => {
-                    return Ok(HookOutcome::Block { hook: hook.name.clone(), reason });
+                    return Ok(HookOutcome::Block {
+                        hook: hook.name.clone(),
+                        reason,
+                    });
                 }
                 Exit::Failed(_) => {}
             }
@@ -168,7 +179,11 @@ impl HookBus {
 }
 
 enum Exit {
-    Done { code: i32, stdout: String, stderr: String },
+    Done {
+        code: i32,
+        stdout: String,
+        stderr: String,
+    },
     /// Spawn failure or timeout.
     Failed(String),
 }
@@ -191,7 +206,10 @@ async fn run_one(hook: &Hook, trigger: Trigger, subject: &str, cwd: &Path, depth
         .env("ANVIL_HOOK_SUBJECT", subject)
         .env("ANVIL_HOOK_DEPTH", (depth + 1).to_string())
         .kill_on_drop(true);
-    let ms = hook.timeout_ms.unwrap_or(DEFAULT_TIMEOUT_MS).min(MAX_TIMEOUT_MS);
+    let ms = hook
+        .timeout_ms
+        .unwrap_or(DEFAULT_TIMEOUT_MS)
+        .min(MAX_TIMEOUT_MS);
     match tokio::time::timeout(Duration::from_millis(ms), cmd.output()).await {
         Err(_) => Exit::Failed(format!("hook '{}' timed out after {ms}ms", hook.name)),
         Ok(Err(e)) => Exit::Failed(format!("hook '{}' failed to start: {e}", hook.name)),
@@ -227,14 +245,35 @@ mod tests {
     #[cfg(not(windows))]
     const SLEEP: &str = "sleep 5";
 
-    async fn run(hooks: Vec<Hook>, trigger: Trigger, subject: &str, depth: u32) -> Result<HookOutcome, HookError> {
-        HookBus::new(hooks).unwrap().run(trigger, subject, Path::new("."), depth).await
+    async fn run(
+        hooks: Vec<Hook>,
+        trigger: Trigger,
+        subject: &str,
+        depth: u32,
+    ) -> Result<HookOutcome, HookError> {
+        HookBus::new(hooks)
+            .unwrap()
+            .run(trigger, subject, Path::new("."), depth)
+            .await
     }
 
     #[tokio::test]
     async fn exit_2_blocks_with_stderr() {
-        let out = run(vec![hook(Trigger::PreToolUse, Some("^write_file$"), BLOCK)], Trigger::PreToolUse, "write_file", 0).await.unwrap();
-        assert_eq!(out, HookOutcome::Block { hook: "t".into(), reason: "nope".into() });
+        let out = run(
+            vec![hook(Trigger::PreToolUse, Some("^write_file$"), BLOCK)],
+            Trigger::PreToolUse,
+            "write_file",
+            0,
+        )
+        .await
+        .unwrap();
+        assert_eq!(
+            out,
+            HookOutcome::Block {
+                hook: "t".into(),
+                reason: "nope".into()
+            }
+        );
     }
 
     #[tokio::test]
@@ -243,15 +282,25 @@ mod tests {
             hook(Trigger::PreToolUse, Some("^write_file$"), "echo lint-ok"),
             hook(Trigger::PreToolUse, Some("^read_file$"), BLOCK),
         ];
-        let out = run(hooks, Trigger::PreToolUse, "write_file", 0).await.unwrap();
-        assert_eq!(out, HookOutcome::Continue { context: vec!["lint-ok".into()] });
+        let out = run(hooks, Trigger::PreToolUse, "write_file", 0)
+            .await
+            .unwrap();
+        assert_eq!(
+            out,
+            HookOutcome::Continue {
+                context: vec!["lint-ok".into()]
+            }
+        );
     }
 
     #[tokio::test]
     async fn reentrancy_cap_at_depth_3() {
         let h = || vec![hook(Trigger::PostToolUse, None, "echo hi")];
         assert!(run(h(), Trigger::PostToolUse, "x", 2).await.is_ok());
-        assert!(matches!(run(h(), Trigger::PostToolUse, "x", 3).await, Err(HookError::ReentrancyExceeded(3))));
+        assert!(matches!(
+            run(h(), Trigger::PostToolUse, "x", 3).await,
+            Err(HookError::ReentrancyExceeded(3))
+        ));
     }
 
     #[tokio::test]
@@ -270,11 +319,13 @@ mod tests {
         std::fs::write(
             dir.path().join(".kiro/hooks/guard.json"),
             r#"{"event":"PreToolUse","matcher":"shell","command":"exit 2"}"#,
-        ).unwrap();
+        )
+        .unwrap();
         std::fs::write(
             dir.path().join(".anvil/hooks.toml"),
             "[[hook]]\nname=\"fmt\"\ntrigger=\"PostFileSave\"\ncommand=\"echo fmt\"\n",
-        ).unwrap();
+        )
+        .unwrap();
         let bus = HookBus::load(dir.path()).unwrap();
         assert_eq!(bus.len(), 2);
         assert_eq!(bus.hooks[0].0.name, "guard");

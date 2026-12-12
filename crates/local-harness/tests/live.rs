@@ -23,16 +23,30 @@ async fn fixes_a_typo_with_a_real_model() {
     let store = Store::open_in_memory().unwrap();
     let project = store.create_project("p", "/tmp/p", "main").unwrap();
     let session = store
-        .create_session(&project.id, None, "local", "wt", &work.path().to_string_lossy(), AutonomyTier::High, None)
+        .create_session(
+            &project.id,
+            None,
+            "local",
+            "wt",
+            &work.path().to_string_lossy(),
+            AutonomyTier::High,
+            None,
+        )
         .unwrap();
     let (tx, _) = broadcast::channel(16);
-    let broker = Arc::new(Broker::new(store, tx, HookBus::default(), TurnRateLimiter::per_minute(1000)));
+    let broker = Arc::new(Broker::new(
+        store,
+        tx,
+        HookBus::default(),
+        TurnRateLimiter::per_minute(1000),
+    ));
     let adapter = LocalAdapter::new(broker, LocalConfig::from_env());
     let out = adapter
         .run_turn(TurnInput {
             session_id: session.id,
             worktree_path: work.path().to_path_buf(),
-            prompt: "hello.py has a typo: it should print \"hello world\". Fix it, then finish.".into(),
+            prompt: "hello.py has a typo: it should print \"hello world\". Fix it, then finish."
+                .into(),
             autonomy_tier: AutonomyTier::High,
         })
         .await
@@ -40,6 +54,9 @@ async fn fixes_a_typo_with_a_real_model() {
     for e in &out.events {
         eprintln!("{:?} {}", e.kind, e.payload);
     }
-    eprintln!("hello.py now: {:?}", std::fs::read_to_string(work.path().join("hello.py")).unwrap());
+    eprintln!(
+        "hello.py now: {:?}",
+        std::fs::read_to_string(work.path().join("hello.py")).unwrap()
+    );
     assert!(!out.events.is_empty());
 }

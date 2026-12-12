@@ -15,7 +15,11 @@ const FOCUS_WEIGHT: f64 = 0.8;
 /// short common words like `status` or `name`.
 fn name_weight(name: &str) -> f64 {
     let inner_upper = name.chars().skip(1).any(|c| c.is_ascii_uppercase());
-    if name.contains('_') || inner_upper || name.len() >= 8 { 4.0 } else { 1.0 }
+    if name.contains('_') || inner_upper || name.len() >= 8 {
+        4.0
+    } else {
+        1.0
+    }
 }
 
 /// `edges[i]` = `(j, weight)`: file `i` references names defined in file `j`.
@@ -33,7 +37,9 @@ pub fn build_edges(files: &[&FileSymbols]) -> Vec<Vec<(usize, f64)>> {
     for (i, f) in files.iter().enumerate() {
         let mut weights: BTreeMap<usize, f64> = BTreeMap::new();
         for (name, count) in &f.refs {
-            let Some(targets) = definers.get(name.as_str()) else { continue };
+            let Some(targets) = definers.get(name.as_str()) else {
+                continue;
+            };
             if targets.len() > MAX_DEFINERS {
                 continue;
             }
@@ -65,7 +71,10 @@ pub fn pagerank(edges: &[Vec<(usize, f64)>], focus: &[usize]) -> Vec<f64> {
             teleport[i] += share;
         }
     }
-    let out_sum: Vec<f64> = edges.iter().map(|e| e.iter().map(|(_, w)| w).sum()).collect();
+    let out_sum: Vec<f64> = edges
+        .iter()
+        .map(|e| e.iter().map(|(_, w)| w).sum())
+        .collect();
     let mut rank = teleport.clone();
     for _ in 0..ITERATIONS {
         let mut next = vec![0.0; n];
@@ -115,12 +124,17 @@ mod tests {
         let user_b = syms("fn go2() { beta_fn(); }\n");
         let edges = build_edges(&[&lib_a, &lib_b, &user_a, &user_b]);
         let r = pagerank(&edges, &[2]);
-        assert!(r[0] > r[1], "dependency of the focus file should outrank the other: {r:?}");
+        assert!(
+            r[0] > r[1],
+            "dependency of the focus file should outrank the other: {r:?}"
+        );
     }
 
     #[test]
     fn generic_names_defined_everywhere_create_no_edges() {
-        let files: Vec<FileSymbols> = (0..6).map(|_| syms("pub fn new_thing() {}\nfn x() { new_thing(); }\n")).collect();
+        let files: Vec<FileSymbols> = (0..6)
+            .map(|_| syms("pub fn new_thing() {}\nfn x() { new_thing(); }\n"))
+            .collect();
         let refs: Vec<&FileSymbols> = files.iter().collect();
         assert!(build_edges(&refs).iter().all(Vec::is_empty));
     }
