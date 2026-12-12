@@ -165,6 +165,37 @@ fn check(doc: &Doc<'_>, raw: &str) -> Result<usize, EditError> {
 /// Applies every edit or none. Edits replace the lines `start..=end` with `new_content`
 /// (empty text deletes them). To insert, repeat the neighbouring line in `new_content`.
 pub fn apply_edits(content: &str, edits: &[Edit]) -> Result<String, EditError> {
+    apply_edits_noted(content, edits).map(|(text, _)| text)
+}
+
+/// The leading whitespace of `line`.
+fn indent_of(line: &str) -> &str {
+    &line[..line.len() - line.trim_start_matches([' ', '\t']).len()]
+}
+
+/// Small models often paste replacement code flush-left. When every replaced line is indented
+/// by at least the first one's prefix and every new line has no indentation at all, that
+/// prefix is added back. Anything with its own indentation is left exactly as written.
+fn restored_indent<'a>(replaced: &[&'a str], new_lines: &[String]) -> Option<&'a str> {
+    let prefix = indent_of(replaced.first()?);
+    let flat = new_lines
+        .iter()
+        .filter(|l| !l.trim().is_empty())
+        .all(|l| indent_of(l).is_empty());
+    let nested = replaced
+        .iter()
+        .filter(|l| !l.trim().is_empty())
+        .all(|l| l.starts_with(prefix));
+    let any_new = new_lines.iter().any(|l| !l.trim().is_empty());
+    (!prefix.is_empty() && flat && nested && any_new).then_some(prefix)
+}
+
+/// Like [`apply_edits`], plus notes about anything adjusted on the model's behalf.
+pub fn apply_edits_noted(
+    content: &str,
+    edits: &[Edit],
+) -> Result<(String, Vec<String>), EditError> {
+    let mut notes = Vec::new();
     let doc = Doc::parse(content);
     let mut ranges = Vec::with_capacity(edits.len());
     for (i, e) in edits.iter().enumerate() {
@@ -192,9 +223,20 @@ pub fn apply_edits(content: &str, edits: &[Edit]) -> Result<String, EditError> {
                 .map(|l| l.strip_suffix('\r').unwrap_or(l).to_string())
                 .collect()
         };
+        let mut replacement = replacement;
+        if let Some(prefix) = restored_indent(&doc.lines[s - 1..t], &replacement) {
+            for l in replacement.iter_mut().filter(|l| !l.trim().is_empty()) {
+                l.insert_str(0, prefix);
+            }
+            notes.push(format!(
+                "The new text for line {s} had no indentation, so it was indented by {} to match the lines it replaced. If column 0 was intended, edit it again.",
+                if prefix.contains('\t') { format!("{} tab(s)", prefix.len()) } else { format!("{} space(s)", prefix.len()) }
+            ));
+        }
         lines.splice(s - 1..t, replacement);
     }
-    Ok(doc.render(&lines))
+    notes.reverse(); // edits were applied bottom-up; report top-down
+    Ok((doc.render(&lines), notes))
 }
 
 #[cfg(test)]
@@ -300,5 +342,73 @@ mod tests {
             apply_edits(src, &[edit(&full, &anchor(src, 1), &new)]).unwrap(),
             "fn a2() {}\nfn b() {}\n"
         );
+    }
+
+    #[test]
+    fn flush_left_replacement_gets_the_indentation_of_the_lines_it_replaces() {
+        let src = "def f():\n    a = 1\n    return a\n";
+        let (out, notes) = apply_edits_noted(
+            src,
+            &[edit(&anchor(src, 2), &anchor(src, 3), "b = 2\n\nreturn b")],
+        )
+        .unwrap();
+        assert_eq!(out, "def f():\n    b = 2\n\n    return b\n");
+        assert_eq!(notes.len(), 1);
+        assert!(
+            notes[0].contains("line 2") && notes[0].contains("4 space(s)"),
+            "{notes:?}"
+        );
+    }
+
+    #[test]
+    fn tabs_are_restored_as_tabs() {
+        let src = "fn f() {\n\tx();\n}\n";
+        let (out, _) =
+            apply_edits_noted(src, &[edit(&anchor(src, 2), &anchor(src, 2), "y();")]).unwrap();
+        assert_eq!(out, "fn f() {\n\ty();\n}\n");
+    }
+
+    #[test]
+    fn indentation_the_model_wrote_is_never_touched() {
+        let src = "def f():\n    a = 1\n";
+        // Already indented (even by a different amount): kept as given.
+        let (out, notes) =
+            apply_edits_noted(src, &[edit(&anchor(src, 2), &anchor(src, 2), "  a = 2")]).unwrap();
+        assert_eq!(out, "def f():\n  a = 2\n");
+        assert!(notes.is_empty());
+        // Mixed: one flush-left line and one indented line means the model chose the layout.
+        let (out, notes) = apply_edits_noted(
+            src,
+            &[edit(&anchor(src, 2), &anchor(src, 2), "if x:\n    a = 2")],
+        )
+        .unwrap();
+        assert_eq!(out, "def f():\nif x:\n    a = 2\n");
+        assert!(notes.is_empty());
+    }
+
+    #[test]
+    fn a_range_that_includes_a_top_level_line_is_not_reindented() {
+        let src = "x = 1\n    y = 2\n";
+        let (out, notes) =
+            apply_edits_noted(src, &[edit(&anchor(src, 1), &anchor(src, 2), "z = 3")]).unwrap();
+        assert_eq!(out, "z = 3\n");
+        assert!(notes.is_empty());
+        // And a top-level first line has nothing to restore.
+        let src = "a = 1\nb = 2\n";
+        assert!(
+            apply_edits_noted(src, &[edit(&anchor(src, 2), &anchor(src, 2), "c = 3")])
+                .unwrap()
+                .1
+                .is_empty()
+        );
+    }
+
+    #[test]
+    fn deleting_lines_adds_nothing() {
+        let src = "def f():\n    a = 1\n";
+        let (out, notes) =
+            apply_edits_noted(src, &[edit(&anchor(src, 2), &anchor(src, 2), "")]).unwrap();
+        assert_eq!(out, "def f():\n");
+        assert!(notes.is_empty());
     }
 }

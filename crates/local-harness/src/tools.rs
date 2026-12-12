@@ -12,7 +12,7 @@ use anvil_sandbox::{SandboxPolicy, SandboxedCommand};
 use regex::Regex;
 use serde_json::{Value, json};
 
-use crate::hashline::{Edit, annotate, apply_edits};
+use crate::hashline::{Edit, annotate, apply_edits_noted};
 use crate::wire::ToolSpec;
 
 const MAX_READ_LINES: usize = 2000;
@@ -36,7 +36,7 @@ pub fn specs() -> Vec<ToolSpec> {
         ),
         spec(
             "hashline_edit",
-            "Replace line ranges in an existing file. Each edit gives start_anchor and end_anchor (like `12#QZ`, copied from read_file) and new_content, the replacement text without anchors (empty deletes the lines). All edits apply or none. To insert, repeat a neighbouring line in new_content.",
+            "Replace line ranges in an existing file. Each edit gives start_anchor and end_anchor (like `12#QZ`, copied from read_file) and new_content, the replacement text without anchors (empty deletes the lines). All edits apply or none. To insert, repeat a neighbouring line in new_content. Keep the indentation of the code in new_content; if it has none at all, the indentation of the replaced lines is added.",
             json!({"type":"object","required":["path","edits"],"properties":{
                 "path":{"type":"string"},
                 "edits":{"type":"array","items":{"type":"object",
@@ -178,14 +178,18 @@ impl ToolEnv {
                         "cannot read {path}: {e} (use write_file to create new files)"
                     ))
                 })?;
-                let updated =
-                    apply_edits(&text, &edits).map_err(|e| ToolResult::err(e.to_string()))?;
+                let (updated, notes) =
+                    apply_edits_noted(&text, &edits).map_err(|e| ToolResult::err(e.to_string()))?;
                 std::fs::write(&file, updated)
                     .map_err(|e| ToolResult::err(format!("cannot write {path}: {e}")))?;
                 Ok(with_hooks(
                     ToolResult::ok(format!(
-                        "Applied {} edit(s) to {path}. Line numbers may have shifted: read_file again before further edits.",
-                        edits.len()
+                        "Applied {} edit(s) to {path}. Line numbers may have shifted: read_file again before further edits.{}",
+                        edits.len(),
+                        notes
+                            .iter()
+                            .map(|n| format!("\nNote: {n}"))
+                            .collect::<String>()
                     )),
                     hooks,
                 ))

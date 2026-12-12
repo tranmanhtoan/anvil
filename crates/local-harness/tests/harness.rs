@@ -682,3 +682,27 @@ async fn a_history_that_outgrows_the_window_is_compacted_and_the_prefix_stays_pu
             .starts_with("rename old_name")
     );
 }
+
+#[tokio::test]
+async fn hashline_edit_restores_indentation_the_model_dropped_and_says_so() {
+    let line = "    return 1";
+    let a = format!("2#{}", line_hash(line));
+    let r = rig(
+        WireKind::OpenAi,
+        vec![
+            Step::call("hashline_edit", json!({"path":"py/f.py","edits":[{"start_anchor":a,"end_anchor":a,"new_content":"return 2"}]})),
+            Step::call("finish_task", json!({"summary":"x"})),
+        ],
+    )
+    .await;
+    std::fs::create_dir_all(r.work.path().join("py")).unwrap();
+    std::fs::write(r.work.path().join("py/f.py"), "def f():\n    return 1\n").unwrap();
+    let out = r.run(AutonomyTier::Medium).await;
+    assert_eq!(r.read("py/f.py"), "def f():\n    return 2\n");
+    let (_, ok, text) = &tool_results(&out)[0];
+    assert!(
+        *ok && text.contains("Note: The new text for line 2 had no indentation")
+            && text.contains("4 space(s)"),
+        "{text}"
+    );
+}
