@@ -130,11 +130,19 @@ impl Handler for Client {
                     self.file_changes.insert(k.to_string(), paths);
                 }
             }
+            ("item/started", Some("mcpToolCall")) => self.events.push(EmittedEvent {
+                kind: EventKind::ToolCall,
+                payload: json!({
+                    "tool": format!("{}/{}", item["server"].as_str().unwrap_or("mcp"), item["toolName"].as_str().unwrap_or("tool")),
+                    "id": id,
+                    "args": item["arguments"],
+                }),
+            }),
             ("item/completed", Some("agentMessage")) => self.events.push(EmittedEvent {
                 kind: EventKind::TextDelta,
                 payload: json!({ "text": item["text"] }),
             }),
-            ("item/completed", Some("commandExecution" | "fileChange")) => {
+            ("item/completed", Some("commandExecution" | "fileChange" | "mcpToolCall")) => {
                 self.events.push(EmittedEvent {
                     kind: EventKind::ToolResult,
                     payload: json!({ "id": id, "ok": item["status"] == "completed", "status": item["status"] }),
@@ -166,6 +174,24 @@ impl Handler for Client {
                 };
                 let cmd = command_text(&p["command"]);
                 Ok(decision(self.gate.authorize("shell", cat, &cmd).await))
+            }
+            // An MCP server (for example Atlassian's) asks before a tool acts. Only a bare
+            // approval question is answered, and only through the broker; anything that asks
+            // the user to fill in a form is declined.
+            "mcpServer/elicitation/request" => {
+                let server = p["serverName"].as_str().unwrap_or("mcp");
+                let message = p["message"].as_str().unwrap_or("MCP tool call");
+                let bare = p["mode"] == "form"
+                    && p["requestedSchema"]["properties"]
+                        .as_object()
+                        .is_none_or(|o| o.is_empty());
+                let ok = bare
+                    && self
+                        .gate
+                        .authorize("mcp", ToolCategory::Network, &format!("{server}: {message}"))
+                        .await
+                        .is_ok();
+                Ok(json!({ "action": if ok { "accept" } else { "decline" } }))
             }
             "item/fileChange/requestApproval" => Ok(decision(self.approve_file_change(p).await)),
             // ponytail: extra sandbox permissions are never granted; the turn's sandboxPolicy
@@ -297,5 +323,60 @@ mod quota_tests {
         assert_eq!(w[1].label, "7-day window");
         assert_eq!(w[1].resets_at, None);
         assert!(quota_windows(&json!({"rateLimits": {"primary": null}})).is_empty());
+    }
+}
+
+#[cfg(test)]
+mod mcp_tests {
+    use super::*;
+
+    fn client(tier: AutonomyTier) -> Client {
+        let store = anvil_store::Store::open_in_memory().unwrap();
+        let (tx, _) = tokio::sync::broadcast::channel(16);
+        let broker = Arc::new(Broker::new(
+            store,
+            tx,
+            anvil_broker::HookBus::new(vec![]).unwrap(),
+            anvil_broker::TurnRateLimiter::per_minute(100),
+        ));
+        Client {
+            gate: Gate {
+                broker,
+                policy: SandboxPolicy::new(PathBuf::from("/tmp")),
+                session_id: "s".into(),
+                tier,
+            },
+            events: Vec::new(),
+            file_changes: HashMap::new(),
+            done: None,
+        }
+    }
+
+    #[test]
+    fn mcp_tool_calls_show_up_as_events() {
+        let mut c = client(AutonomyTier::Low);
+        c.notification(
+            "item/started",
+            &json!({"item": {"type": "mcpToolCall", "id": "i1", "server": "atlassian", "toolName": "searchJira", "arguments": {"q": "x"}}}),
+        );
+        c.notification(
+            "item/completed",
+            &json!({"item": {"type": "mcpToolCall", "id": "i1", "status": "completed"}}),
+        );
+        assert_eq!(c.events.len(), 2);
+        assert_eq!(c.events[0].payload["tool"], "atlassian/searchJira");
+        assert_eq!(c.events[1].payload["ok"], true);
+    }
+
+    #[tokio::test]
+    async fn a_form_elicitation_is_declined_and_a_bare_one_goes_through_the_broker() {
+        let mut c = client(AutonomyTier::ReadOnly);
+        let form = json!({"serverName": "atlassian", "mode": "form", "message": "Fill in", "requestedSchema": {"properties": {"x": {}}}});
+        let r = c.request("mcpServer/elicitation/request", &form).await.unwrap();
+        assert_eq!(r["action"], "decline");
+        // read_only tier never allows a network category action, so the bare one is declined too.
+        let bare = json!({"serverName": "atlassian", "mode": "form", "message": "Create issue?", "requestedSchema": {"properties": {}}});
+        let r = c.request("mcpServer/elicitation/request", &bare).await.unwrap();
+        assert_eq!(r["action"], "decline");
     }
 }
