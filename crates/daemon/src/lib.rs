@@ -159,7 +159,9 @@ impl From<AdapterError> for ApiError {
         match err {
             AdapterError::UnknownEngine(e) => Self::BadRequest(format!("unknown engine '{e}'")),
             AdapterError::NotYetImplemented(id, t) => Self::NotImplemented(format!(
-                "adapter '{id}' ({t:?}) is registered; live execution for this transport is not implemented yet"
+                "engine '{id}' cannot run sessions yet: Anvil has no runner for its {t:?} transport \
+                 (Rovo Dev's server mode does not publish its event format). \
+                 Pick another engine, for example kiro, codex, claude-code, antigravity or local"
             )),
             AdapterError::Execution(m) => Self::BadRequest(m),
             other => Self::Internal(other.to_string()),
@@ -408,6 +410,8 @@ async fn create_session(
             req.engine_id
         )));
     }
+    // Refuse before creating a sandbox for an engine that cannot run.
+    state.resolve_adapter(&req.engine_id)?;
     let project = state.store.get_project(&req.project_id)?;
     let lease = state
         .worktrees
@@ -1584,6 +1588,48 @@ mod tests {
             StatusCode::BAD_REQUEST
         );
         assert_eq!(open("  ".into()).await.status(), StatusCode::BAD_REQUEST);
+    }
+
+    #[tokio::test]
+    async fn an_engine_without_a_runner_is_refused_before_a_sandbox_is_made() {
+        let repo = tempfile::tempdir().unwrap();
+        let data = tempfile::tempdir().unwrap();
+        init_git_repo(repo.path());
+        let adapters_dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../adapters");
+        let state = AppState::new(data.path(), &adapters_dir).expect("app state");
+        let token = state.token.clone();
+        let app = build_router(state);
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let base = format!("http://{}", listener.local_addr().unwrap());
+        tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
+        let client = authed_client(&token);
+        let project: anvil_protocol::Project = client
+            .post(format!("{base}/v1/projects/open"))
+            .json(&json!({ "root_path": repo.path().to_string_lossy() }))
+            .send()
+            .await
+            .unwrap()
+            .json()
+            .await
+            .unwrap();
+        let res = client
+            .post(format!("{base}/v1/sessions"))
+            .json(&json!({ "project_id": project.id, "engine_id": "rovo", "autonomy_tier": "low" }))
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(res.status(), StatusCode::NOT_IMPLEMENTED);
+        let body = res.text().await.unwrap();
+        assert!(body.contains("Pick another engine"), "{body}");
+        let sessions: Vec<anvil_protocol::Session> = client
+            .get(format!("{base}/v1/sessions"))
+            .send()
+            .await
+            .unwrap()
+            .json()
+            .await
+            .unwrap();
+        assert!(sessions.is_empty(), "no session was created");
     }
 
     #[tokio::test]
