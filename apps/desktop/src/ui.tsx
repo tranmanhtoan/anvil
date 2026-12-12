@@ -116,6 +116,8 @@ export function categoryLabel(category: string): { verb: string; badge: string; 
       return { verb: 'run a command', badge: 'Command', tone: 'warn' }
     case 'network':
       return { verb: 'use the network', badge: 'Network', tone: 'bad' }
+    case 'mcp':
+      return { verb: 'use a connected service', badge: 'Service', tone: 'bad' }
     case 'git_push':
       return { verb: 'push to a remote', badge: 'Push', tone: 'bad' }
     default:

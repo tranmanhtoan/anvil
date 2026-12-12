@@ -41,6 +41,7 @@ async fn resolve_id(
             .json(&ResolveApprovalRequest {
                 approve,
                 note: None,
+                remember: false,
             }),
     )
     .await
@@ -80,8 +81,8 @@ pub async fn watch(
                 eprintln!(
                     "Waiting for approval of {}.\n  Approve with `anvil approve {}` (or deny with `anvil deny {}`), or use the web UI.",
                     describe(&a),
-                    &a.id[..8.min(a.id.len())],
-                    &a.id[..8.min(a.id.len())]
+                    short(&a.id),
+                    short(&a.id)
                 );
                 continue;
             }
@@ -105,12 +106,12 @@ pub async fn list(client: &reqwest::Client, base: &str) -> anyhow::Result<()> {
         println!("Nothing is waiting for approval.");
     }
     for a in items {
-        println!("{}  {}", &a.id[..8.min(a.id.len())], describe(&a));
+        println!("{}  {}", short(&a.id), describe(&a));
     }
     Ok(())
 }
 
-/// `id` may be the 8-character prefix shown by `anvil approvals`.
+/// `id` may be the 8 characters shown by `anvil approvals` (the end of the id) or a prefix.
 pub async fn decide(
     client: &reqwest::Client,
     base: &str,
@@ -118,7 +119,7 @@ pub async fn decide(
     approve: bool,
 ) -> anyhow::Result<()> {
     let items = pending(client, base).await?;
-    let matches: Vec<&Approval> = items.iter().filter(|a| a.id.starts_with(id)).collect();
+    let matches: Vec<&Approval> = items.iter().filter(|a| a.id.starts_with(id) || a.id.ends_with(id)).collect();
     let target = match matches.as_slice() {
         [one] => *one,
         [] => bail!("no pending approval starts with '{id}'. See `anvil approvals`."),
@@ -131,6 +132,12 @@ pub async fn decide(
         describe(target)
     );
     Ok(())
+}
+
+/// Last 8 characters of an approval id. Ids are UUIDv7, whose first characters are a
+/// timestamp, so approvals made close together share their prefix but not their end.
+fn short(id: &str) -> &str {
+    &id[id.len().saturating_sub(8)..]
 }
 
 #[cfg(test)]

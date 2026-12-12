@@ -121,7 +121,13 @@ impl EngineAdapter for NdjsonAdapter {
         policy.allow_network = true;
         policy.timeout_ms = TURN_TIMEOUT_MS;
         // ponytail: external CLIs need their own config dirs, so only tree-reaping applies here.
-        let mut sc = crate::spawn_external(bin, policy)?;
+        let mut bin = bin.clone();
+        if let Some(url) = &input.mcp_url
+            && bin.command == "claude"
+        {
+            bin.args.extend(claude_mcp_args(url));
+        }
+        let mut sc = crate::spawn_external(&bin, policy)?;
 
         let line = json!({
             "type": "user",
@@ -212,5 +218,28 @@ mod tests {
         assert!(matches!(translate(&r, &mut ev), Some(Ok(c)) if c == 0.25));
         let e = json!({"type":"result","is_error":true,"result":"boom"});
         assert!(matches!(translate(&e, &mut ev), Some(Err(m)) if m == "boom"));
+    }
+}
+
+/// Claude Code flags that add the gateway as MCP server `anvil` and let its tools run without
+/// Claude's own prompt (`-p` cannot prompt; the gateway asks in Anvil instead).
+fn claude_mcp_args(url: &str) -> [String; 4] {
+    [
+        "--mcp-config".into(),
+        json!({ "mcpServers": { "anvil": { "type": "http", "url": url } } }).to_string(),
+        "--allowedTools".into(),
+        "mcp__anvil".into(),
+    ]
+}
+
+#[cfg(test)]
+mod mcp_tests {
+    #[test]
+    fn claude_gets_the_gateway_as_an_http_server() {
+        let a = super::claude_mcp_args("http://127.0.0.1:7700/mcp/k");
+        assert_eq!(a[0], "--mcp-config");
+        let cfg: serde_json::Value = serde_json::from_str(&a[1]).unwrap();
+        assert_eq!(cfg["mcpServers"]["anvil"]["url"], "http://127.0.0.1:7700/mcp/k");
+        assert_eq!(a[3], "mcp__anvil");
     }
 }

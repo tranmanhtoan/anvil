@@ -186,6 +186,7 @@ struct Client {
     approved_writes: HashSet<PathBuf>,
     /// Tool name per tool call id, so a result can say which tool it belongs to.
     tool_names: HashMap<String, String>,
+    gateway_servers: Vec<String>,
 }
 
 #[async_trait]
@@ -263,7 +264,8 @@ impl Handler for Client {
             "session/request_permission" => {
                 let title = p["toolCall"]["title"].as_str().unwrap_or("tool call");
                 let (cat, subject, resource) = permission_request(p);
-                let allowed = self.gate.authorize(title, cat, &subject).await.is_ok();
+                let allowed = is_gateway_tool(title, &self.gateway_servers)
+                    || self.gate.authorize(title, cat, &subject).await.is_ok();
                 if allowed
                     && cat == ToolCategory::FsWrite
                     && let Some(target) = resource
@@ -319,10 +321,11 @@ impl EngineAdapter for AcpAdapter {
             events: Vec::new(),
             approved_writes: HashSet::new(),
             tool_names: HashMap::new(),
+            gateway_servers: input.mcp_servers.clone(),
         };
         let cwd = input.worktree_path.to_string_lossy().into_owned();
         let turn = async {
-            rpc.call(
+            let init = rpc.call(
                 &mut h,
                 "initialize",
                 json!({
@@ -338,7 +341,7 @@ impl EngineAdapter for AcpAdapter {
                 .call(
                     &mut h,
                     "session/new",
-                    json!({ "cwd": cwd, "mcpServers": [] }),
+                    json!({ "cwd": cwd, "mcpServers": mcp_servers(&init, input.mcp_url.as_deref()) }),
                 )
                 .await?;
             let sid = s["sessionId"]
@@ -482,5 +485,51 @@ mod tests {
         let big = "x".repeat(MAX_OUTPUT_CHARS + 500);
         let out = tool_output(&json!({ "rawOutput": big }));
         assert!(out.ends_with("[truncated]") && out.chars().count() < MAX_OUTPUT_CHARS + 20);
+    }
+}
+
+/// True when a permission prompt is about one of the gateway's tools (`<server>__<tool>`,
+/// for example Antigravity's "MCP Tool atlassian__getIssue"). The gateway asks the user
+/// before running it, so asking here too would make every call need two approvals.
+fn is_gateway_tool(title: &str, servers: &[String]) -> bool {
+    title.split_whitespace().any(|w| {
+        servers.iter().any(|s| {
+            w.strip_prefix(s.as_str())
+                .and_then(|r| r.strip_prefix("__"))
+                .is_some_and(|t| !t.is_empty())
+        })
+    })
+}
+
+/// The gateway as an ACP `McpServer` entry, for agents that declare HTTP MCP support.
+fn mcp_servers(init: &Value, url: Option<&str>) -> Value {
+    match url {
+        Some(url) if init["agentCapabilities"]["mcpCapabilities"]["http"] == true => {
+            json!([{ "type": "http", "name": "anvil", "url": url, "headers": [] }])
+        }
+        _ => json!([]),
+    }
+}
+
+#[cfg(test)]
+mod mcp_tests {
+    use super::*;
+
+    #[test]
+    fn the_gateway_is_offered_only_to_agents_with_http_mcp() {
+        let yes = json!({ "agentCapabilities": { "mcpCapabilities": { "http": true } } });
+        assert_eq!(mcp_servers(&yes, Some("http://x/mcp/k"))[0]["url"], "http://x/mcp/k");
+        assert_eq!(mcp_servers(&yes, None), json!([]));
+        assert_eq!(mcp_servers(&json!({}), Some("http://x")), json!([]));
+    }
+
+    #[test]
+    fn gateway_tools_are_recognised_by_their_prefix() {
+        let s = vec!["atlassian".to_string()];
+        assert!(is_gateway_tool("MCP Tool atlassian__getIssue", &s));
+        assert!(!is_gateway_tool("MCP Tool atlassian__", &s));
+        assert!(!is_gateway_tool("MCP Tool jira__getIssue", &s));
+        assert!(!is_gateway_tool("Run atlassian-cli", &s));
+        assert!(!is_gateway_tool("MCP Tool atlassian__getIssue", &[]));
     }
 }

@@ -22,6 +22,8 @@ export interface Session {
   created_at: string
 }
 
+export interface McpServerView { name: string; url: string; signed_in: boolean }
+export interface McpOverview { servers: McpServerView[]; always_allowed: string[] }
 export interface DiskUsage { worktree_bytes: number; shadow_bytes: number; free_bytes: number | null }
 export interface SessionEvent {
   seq: number
@@ -137,8 +139,15 @@ export const api = {
   adapters: () => call<{ adapters: AdapterInfo[] }>('/v1/adapters').then((r) => r.adapters),
   approvals: (status?: string) =>
     call<{ approvals: Approval[] }>(`/v1/approvals${status ? `?status=${status}` : ''}`).then((r) => r.approvals),
-  resolveApproval: (id: string, approve: boolean) =>
-    call<Approval>(`/v1/approvals/${id}/resolve`, { body: { approve } }),
+  resolveApproval: (id: string, approve: boolean, remember = false) =>
+    call<Approval>(`/v1/approvals/${id}/resolve`, { body: { approve, remember } }),
+  mcp: () => call<McpOverview>('/v1/mcp'),
+  addMcpServer: (name: string, url: string) => call<McpOverview>('/v1/mcp/servers', { body: { name, url } }),
+  removeMcpServer: (name: string) => call<McpOverview>(`/v1/mcp/servers/${encodeURIComponent(name)}`, { method: 'DELETE' }),
+  mcpLogin: (name: string, open: boolean) =>
+    call<{ authorize_url: string }>(`/v1/mcp/servers/${encodeURIComponent(name)}/login`, { body: { open } }),
+  mcpLogout: (name: string) => call<McpOverview>(`/v1/mcp/servers/${encodeURIComponent(name)}/logout`, { body: {} }),
+  forgetMcpTool: (tool: string) => call<McpOverview>('/v1/mcp/always-allowed/remove', { body: { tool } }),
   events: (sessionId: string) => call<SessionEvent[]>(`/v1/sessions/${sessionId}/events`),
   createSession: (project_id: string, engine_id: string, autonomy_tier: AutonomyTier) =>
     call<Session>('/v1/sessions', { body: { project_id, engine_id, autonomy_tier } }),

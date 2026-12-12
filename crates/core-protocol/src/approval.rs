@@ -48,6 +48,9 @@ pub struct ResolveApprovalRequest {
     pub approve: bool,
     #[serde(default)]
     pub note: Option<String>,
+    /// With `approve`: never ask again for this MCP tool (only for category `mcp`).
+    #[serde(default)]
+    pub remember: bool,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]

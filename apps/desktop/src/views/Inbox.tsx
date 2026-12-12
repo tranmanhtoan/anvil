@@ -117,6 +117,15 @@ export function Inbox({ onStartSession, onOpenPalette }: InboxProps) {
                 </pre>
                 <div className="mt-3 flex gap-2">
                   <Button tone="primary" icon="check" onClick={() => void data.resolve(a.id, true)}>Approve</Button>
+                  {a.category === 'mcp' && (
+                    <Button
+                      icon="check"
+                      title={`Run ${a.tool_name} from now on without asking. Undo in Connections.`}
+                      onClick={() => void data.resolve(a.id, true, true)}
+                    >
+                      Always allow {a.tool_name}
+                    </Button>
+                  )}
                   <Button tone="danger" icon="x" onClick={() => void data.resolve(a.id, false)}>Deny</Button>
                 </div>
               </li>

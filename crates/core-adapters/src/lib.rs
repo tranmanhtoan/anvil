@@ -202,6 +202,12 @@ pub struct TurnInput {
     pub worktree_path: PathBuf,
     pub prompt: String,
     pub autonomy_tier: AutonomyTier,
+    /// Anvil's MCP gateway for this turn (`http://127.0.0.1:<port>/mcp/<key>`), when any MCP
+    /// server is configured. Engines that can use MCP over HTTP get it as server `anvil`.
+    pub mcp_url: Option<String>,
+    /// Upstream servers behind the gateway. Its tools are named `<server>__<tool>`; an engine's
+    /// own prompt for one of them is answered yes, because the gateway asks the user itself.
+    pub mcp_servers: Vec<String>,
 }
 
 #[derive(Debug, Clone)]
@@ -382,6 +388,8 @@ mod tests {
                 worktree_path: dir.path().to_path_buf(),
                 prompt: "write:src/hello.txt:hello world".into(),
                 autonomy_tier: AutonomyTier::Low,
+                mcp_url: None,
+                mcp_servers: Vec::new(),
             })
             .await
             .expect("write turn");
@@ -397,6 +405,8 @@ mod tests {
                 worktree_path: dir.path().to_path_buf(),
                 prompt: "write:../escape.txt:pwn".into(),
                 autonomy_tier: AutonomyTier::Low,
+                mcp_url: None,
+                mcp_servers: Vec::new(),
             })
             .await
             .unwrap_err();

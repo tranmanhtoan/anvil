@@ -48,6 +48,8 @@ async fn fixes_a_typo_with_a_real_model() {
             prompt: "hello.py has a typo: it should print \"hello world\". Fix it, then finish."
                 .into(),
             autonomy_tier: AutonomyTier::High,
+            mcp_url: None,
+            mcp_servers: Vec::new(),
         })
         .await
         .expect("turn failed");
@@ -108,6 +110,8 @@ async fn fixes_a_failing_unit_test_with_a_real_model() {
             worktree_path: w.to_path_buf(),
             prompt: "Run `python3 -m unittest -v` in the project root. Fix whatever makes a test fail in calc.py (do not edit the tests), run the tests again to confirm they pass, then finish.".into(),
             autonomy_tier: AutonomyTier::High,
+            mcp_url: None,
+            mcp_servers: Vec::new(),
         })
         .await
         .expect("turn failed");

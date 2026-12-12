@@ -2,7 +2,7 @@ import { create } from 'zustand'
 import { notifyApproval } from './tauri'
 import { type Approval, type Frame, type Project, type Session, type SessionEvent, api, streamUrl } from './api'
 
-export type View = 'inbox' | 'specs' | 'thread'
+export type View = 'inbox' | 'specs' | 'thread' | 'connections'
 
 /** The part of the state that SSE frames change; kept pure so it can be unit-tested. */
 export interface Data {
@@ -68,7 +68,7 @@ interface UiState extends Data {
   connect: () => () => void
   loadEvents: (sessionId: string) => Promise<void>
   loadApprovals: () => Promise<void>
-  resolve: (id: string, approve: boolean) => Promise<void>
+  resolve: (id: string, approve: boolean, remember?: boolean) => Promise<void>
 }
 
 /** Re-opens the live stream, which also reloads projects and sessions. Set by `connect`. */
@@ -159,9 +159,9 @@ export const useStore = create<UiState>((set, get) => ({
     }
   },
 
-  resolve: async (id, approve) => {
+  resolve: async (id, approve, remember = false) => {
     try {
-      const a = await api.resolveApproval(id, approve)
+      const a = await api.resolveApproval(id, approve, remember)
       set((s) => ({ approvals: { ...s.approvals, [a.id]: a } }))
     } catch (e) {
       set({ error: (e as Error).message })

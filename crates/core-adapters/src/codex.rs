@@ -133,7 +133,7 @@ impl Handler for Client {
             ("item/started", Some("mcpToolCall")) => self.events.push(EmittedEvent {
                 kind: EventKind::ToolCall,
                 payload: json!({
-                    "tool": format!("{}/{}", item["server"].as_str().unwrap_or("mcp"), item["toolName"].as_str().unwrap_or("tool")),
+                    "tool": format!("{}/{}", item["server"].as_str().unwrap_or("mcp"), item["tool"].as_str().unwrap_or("tool")),
                     "id": id,
                     "args": item["arguments"],
                 }),
@@ -180,6 +180,10 @@ impl Handler for Client {
             // the user to fill in a form is declined.
             "mcpServer/elicitation/request" => {
                 let server = p["serverName"].as_str().unwrap_or("mcp");
+                // The gateway already put this call behind an Anvil approval.
+                if server == "anvil" {
+                    return Ok(json!({ "action": "accept" }));
+                }
                 let message = p["message"].as_str().unwrap_or("MCP tool call");
                 let bare = p["mode"] == "form"
                     && p["requestedSchema"]["properties"]
@@ -254,7 +258,13 @@ impl EngineAdapter for CodexAdapter {
             )
             .await?;
             rpc.notify("initialized", json!({})).await?;
-            let t = rpc.call(&mut h, "thread/start", json!({})).await?;
+            // Anvil's gateway joins the user's own Codex MCP servers as `anvil`; it asks before
+            // every call itself.
+            let start = match &input.mcp_url {
+                Some(url) => json!({ "config": { "mcp_servers": { "anvil": { "url": url } } } }),
+                None => json!({}),
+            };
+            let t = rpc.call(&mut h, "thread/start", start).await?;
             let thread_id = t["thread"]["id"]
                 .as_str()
                 .ok_or_else(|| {
@@ -357,7 +367,7 @@ mod mcp_tests {
         let mut c = client(AutonomyTier::Low);
         c.notification(
             "item/started",
-            &json!({"item": {"type": "mcpToolCall", "id": "i1", "server": "atlassian", "toolName": "searchJira", "arguments": {"q": "x"}}}),
+            &json!({"item": {"type": "mcpToolCall", "id": "i1", "server": "atlassian", "tool": "searchJira", "arguments": {"q": "x"}}}),
         );
         c.notification(
             "item/completed",

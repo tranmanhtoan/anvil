@@ -10,6 +10,9 @@ pub enum ToolCategory {
     ShellBuild,
     GitPush,
     Network,
+    /// A tool of an external service reached through the MCP gateway (Jira, Confluence...).
+    /// Always asks a human, at every tier, unless the user chose "always allow" for it.
+    Mcp,
 }
 
 impl ToolCategory {
@@ -21,6 +24,7 @@ impl ToolCategory {
             Self::ShellBuild => "shell_build",
             Self::GitPush => "git_push",
             Self::Network => "network",
+            Self::Mcp => "mcp",
         }
     }
 }
@@ -38,6 +42,7 @@ pub fn evaluate(tier: AutonomyTier, cat: ToolCategory) -> PolicyDecision {
     use ToolCategory::*;
     match (tier, cat) {
         (_, FsRead) => Allow,
+        (_, Mcp) => RequireApproval,
         (AutonomyTier::ReadOnly, _) => Deny,
         (_, GitPush) => RequireApproval,
         (AutonomyTier::Low, _) => RequireApproval,
@@ -63,5 +68,7 @@ mod tests {
         assert_eq!(evaluate(Medium, Network), RequireApproval);
         assert_eq!(evaluate(High, Network), Allow);
         assert_eq!(evaluate(High, GitPush), RequireApproval);
+        assert_eq!(evaluate(High, Mcp), RequireApproval);
+        assert_eq!(evaluate(ReadOnly, Mcp), RequireApproval);
     }
 }

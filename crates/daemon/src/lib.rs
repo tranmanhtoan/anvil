@@ -29,6 +29,7 @@ use serde_json::json;
 use tokio::sync::broadcast;
 use tokio_stream::wrappers::BroadcastStream;
 pub mod auth;
+pub mod mcp;
 mod specs;
 mod terminal;
 mod ux;
@@ -48,6 +49,8 @@ pub struct AppState {
     spec_runs: Arc<std::sync::Mutex<std::collections::HashSet<String>>>,
     /// Shell for the escape-hatch terminal (`ANVIL_TERMINAL_SHELL`); default: `$SHELL`.
     pub terminal_shell: Option<String>,
+    /// MCP servers, their sign-in and the per-turn gateway endpoint.
+    pub mcp: Arc<mcp::McpHub>,
 }
 
 impl AppState {
@@ -78,6 +81,7 @@ impl AppState {
             events_tx,
             broker,
             spec_runs: Arc::default(),
+            mcp: Arc::new(mcp::McpHub::new(data_dir)),
             terminal_shell: std::env::var("ANVIL_TERMINAL_SHELL")
                 .ok()
                 .filter(|s| !s.is_empty()),
@@ -235,10 +239,20 @@ pub fn build_router(state: AppState) -> Router {
         .route("/v1/specs/{id}/run-wave", post(specs::run_wave))
         .route("/v1/ask", post(ux::ask))
         .route("/v1/current", get(ux::current))
+        .route("/v1/mcp", get(mcp::overview))
+        .route("/v1/mcp/servers", post(mcp::add_server))
+        .route("/v1/mcp/servers/{name}", axum::routing::delete(mcp::remove_server))
+        .route("/v1/mcp/servers/{name}/login", post(mcp::login))
+        .route("/v1/mcp/servers/{name}/logout", post(mcp::logout))
+        .route("/v1/mcp/always-allowed/remove", post(mcp::forget))
         .layer(axum::middleware::from_fn_with_state(
             state.clone(),
             auth::require_token,
         ))
+        // Engines reach the gateway with the per-turn key in the path, not the daemon token.
+        .route("/mcp/{key}", post(mcp::endpoint).get(mcp::endpoint_get))
+        // MCP clients probe for OAuth metadata; the gateway has none (the key is the credential).
+        .route("/.well-known/{*rest}", get(|| async { StatusCode::NOT_FOUND }))
         // Outermost, so CORS preflights are answered before the token check.
         .layer(auth::cors_layer(&state.cors_origins))
         .with_state(state)
@@ -357,6 +371,17 @@ async fn resolve_approval(
     AxumPath(id): AxumPath<String>,
     Json(req): Json<ResolveApprovalRequest>,
 ) -> Result<Json<anvil_protocol::Approval>, ApiError> {
+    if req.remember && req.approve {
+        // Check before resolving, so a refused "remember" leaves the approval pending.
+        let pending = state
+            .store
+            .list_approvals(Some(anvil_protocol::ApprovalStatus::Pending))?
+            .into_iter()
+            .find(|a| a.id == id);
+        if let Some(a) = pending {
+            mcp::remember(&state.store, &a)?;
+        }
+    }
     match state.broker.resolve(&id, req.approve, req.note.as_deref()) {
         Ok(a) => Ok(Json(a)),
         Err(BrokerError::Store(e)) => Err(e.into()),
@@ -505,14 +530,22 @@ async fn send_turn(
     });
     emitted.push(start_ev);
 
+    let mcp_turn = state.mcp.open_turn(
+        &session.id,
+        session.autonomy_tier,
+        PathBuf::from(&session.worktree_path),
+    );
     let turn_res = adapter
         .run_turn(TurnInput {
             session_id: session.id.clone(),
             worktree_path: PathBuf::from(&session.worktree_path),
             prompt: req.prompt,
             autonomy_tier: session.autonomy_tier,
+            mcp_url: mcp_turn.as_ref().map(|t| t.url.clone()),
+            mcp_servers: mcp_turn.as_ref().map(|t| t.servers.clone()).unwrap_or_default(),
         })
         .await;
+    drop(mcp_turn);
 
     match turn_res {
         Ok(output) => {
@@ -1217,6 +1250,7 @@ mod tests {
             .json(&ResolveApprovalRequest {
                 approve: true,
                 note: None,
+                remember: false,
             })
             .send()
             .await
@@ -1228,6 +1262,7 @@ mod tests {
             .json(&ResolveApprovalRequest {
                 approve: false,
                 note: None,
+                remember: false,
             })
             .send()
             .await
@@ -1238,6 +1273,7 @@ mod tests {
             .json(&ResolveApprovalRequest {
                 approve: true,
                 note: None,
+                remember: false,
             })
             .send()
             .await

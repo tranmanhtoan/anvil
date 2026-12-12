@@ -263,6 +263,8 @@ impl Rig {
             worktree_path: self.work.path().to_path_buf(),
             prompt: "rename old_name to new_name".into(),
             autonomy_tier: tier,
+            mcp_url: None,
+            mcp_servers: Vec::new(),
         }
     }
     async fn run(&self, tier: AutonomyTier) -> TurnOutput {

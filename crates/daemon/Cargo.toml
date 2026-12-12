@@ -14,6 +14,7 @@ path = "src/main.rs"
 anvil-adapters = { path = "../core-adapters" }
 anvil-broker = { path = "../core-broker" }
 anvil-local-harness = { path = "../local-harness" }
+anvil-mcp = { path = "../core-mcp" }
 anvil-protocol = { path = "../core-protocol" }
 anvil-spec = { path = "../core-spec" }
 anvil-store = { path = "../core-store" }
@@ -24,6 +25,7 @@ chrono.workspace = true
 clap.workspace = true
 futures-util.workspace = true
 portable-pty = "0.9"
+async-trait.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 tokio.workspace = true

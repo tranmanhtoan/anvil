@@ -59,6 +59,8 @@ fn turn(e: &Env, prompt: &str, tier: AutonomyTier) -> TurnInput {
         worktree_path: e.dir.path().to_path_buf(),
         prompt: prompt.into(),
         autonomy_tier: tier,
+        mcp_url: None,
+        mcp_servers: Vec::new(),
     }
 }
 

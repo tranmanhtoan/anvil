@@ -3,6 +3,7 @@ import { type AdapterInfo, type AutonomyTier, type Project, type SessionStatus, 
 import { Palette } from './Palette'
 import { pendingApprovals, retryStream, useStore } from './store'
 import { Button, EngineBullet, Field, Icon, type IconName, Kbd, ago, selectClass, shortId, statusLabel } from './ui'
+import { Connections } from './views/Connections'
 import { Inbox } from './views/Inbox'
 import { Specs } from './views/Specs'
 import { Thread } from './views/Thread'
@@ -401,6 +402,7 @@ export function App() {
     () => [
       { id: 'inbox', label: 'Go to Inbox', run: () => setView('inbox') },
       { id: 'specs', label: 'Go to Specs', run: () => setView('specs') },
+      { id: 'connections', label: 'Go to Connections', run: () => setView('connections') },
       {
         id: 'new-session',
         label: 'New session',
@@ -498,6 +500,7 @@ export function App() {
           <nav className="space-y-0.5" aria-label="Main">
             {nav('inbox', 'Inbox', 'inbox', pending)}
             {nav('specs', 'Specs', 'route')}
+            {nav('connections', 'Connections', 'wrench')}
           </nav>
 
           <div className="h-px bg-line" />
@@ -588,6 +591,7 @@ export function App() {
         )}
         {view === 'inbox' && <Inbox onStartSession={startNewSession} onOpenPalette={() => setPalette(true)} />}
         {view === 'specs' && <Specs />}
+        {view === 'connections' && <Connections />}
         {view === 'thread' && <Thread />}
         {error && (
           <div

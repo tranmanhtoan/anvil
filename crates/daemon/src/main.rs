@@ -58,6 +58,7 @@ async fn run() -> anyhow::Result<()> {
     let mut origins = anvil_daemon::auth::default_origins(args.bind.port());
     origins.extend(args.cors_origins);
     state.cors_origins = std::sync::Arc::new(origins);
+    state.mcp.set_base_url(format!("http://{}", args.bind));
     let adapters_count = state.adapters.len();
     let app = build_router(state);
 
