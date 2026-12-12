@@ -18,7 +18,14 @@ use crate::HarnessError;
 pub enum WireKind {
     OpenAi,
     Anthropic,
+    /// Ollama's native `/api/chat`. Unlike its OpenAI-compatible endpoint, it honours
+    /// `options.num_ctx` (otherwise the context stays at 4096 tokens and long prompts are cut).
+    Ollama,
 }
+
+/// Context window asked of Ollama when nothing else is configured: big enough for the system
+/// prompt, tools, repo map and a working history, small enough for a 16 GB machine.
+pub const DEFAULT_NUM_CTX: u32 = 32768;
 
 #[derive(Debug, Clone)]
 pub struct Endpoint {
@@ -28,7 +35,7 @@ pub struct Endpoint {
     pub model: String,
     pub wire: WireKind,
     pub api_key: Option<String>,
-    /// Context window requested from Ollama. `None` means 65536 on Ollama endpoints.
+    /// Context window requested from Ollama. `None` means [`DEFAULT_NUM_CTX`].
     pub num_ctx: Option<u32>,
     pub max_tokens: u32,
     /// Longest silence tolerated while a response streams.
@@ -49,6 +56,7 @@ impl Endpoint {
         match self.wire {
             WireKind::OpenAi => format!("{}/chat/completions", self.base_url.trim_end_matches('/')),
             WireKind::Anthropic => format!("{}/v1/messages", self.root()),
+            WireKind::Ollama => format!("{}/api/chat", self.root()),
         }
     }
 
@@ -83,6 +91,8 @@ pub enum Msg {
     },
     Tool {
         call_id: String,
+        /// Needed by Ollama, which matches results by tool name instead of id.
+        name: String,
         content: String,
     },
 }
@@ -118,7 +128,7 @@ fn tools_json(wire: WireKind, tools: &[ToolSpec]) -> Value {
         sorted
             .into_iter()
             .map(|t| match wire {
-                WireKind::OpenAi => json!({
+                WireKind::OpenAi | WireKind::Ollama => json!({
                     "type": "function",
                     "function": { "name": t.name, "description": t.description, "parameters": t.parameters }
                 }),
@@ -132,7 +142,7 @@ fn tools_json(wire: WireKind, tools: &[ToolSpec]) -> Value {
 
 fn messages_json(wire: WireKind, system: &str, msgs: &[Msg]) -> Vec<Value> {
     let mut out = Vec::new();
-    if wire == WireKind::OpenAi {
+    if wire != WireKind::Anthropic {
         out.push(json!({ "role": "system", "content": system }));
     }
     for m in msgs {
@@ -153,7 +163,25 @@ fn messages_json(wire: WireKind, system: &str, msgs: &[Msg]) -> Vec<Value> {
                 }
                 v
             }
-            (WireKind::OpenAi, Msg::Tool { call_id, content }) => {
+            (WireKind::Ollama, Msg::Assistant { text, calls }) => {
+                let mut v = json!({ "role": "assistant", "content": text });
+                if !calls.is_empty() {
+                    v["tool_calls"] = calls
+                        .iter()
+                        .map(|c| json!({ "function": { "name": c.name, "arguments": c.args } }))
+                        .collect();
+                }
+                v
+            }
+            (WireKind::Ollama, Msg::Tool { name, content, .. }) => {
+                json!({ "role": "tool", "tool_name": name, "content": content })
+            }
+            (
+                WireKind::OpenAi,
+                Msg::Tool {
+                    call_id, content, ..
+                },
+            ) => {
                 json!({ "role": "tool", "tool_call_id": call_id, "content": content })
             }
             (WireKind::Anthropic, Msg::Assistant { text, calls }) => {
@@ -168,7 +196,12 @@ fn messages_json(wire: WireKind, system: &str, msgs: &[Msg]) -> Vec<Value> {
                 }));
                 json!({ "role": "assistant", "content": blocks })
             }
-            (WireKind::Anthropic, Msg::Tool { call_id, content }) => json!({
+            (
+                WireKind::Anthropic,
+                Msg::Tool {
+                    call_id, content, ..
+                },
+            ) => json!({
                 "role": "user",
                 "content": [{ "type": "tool_result", "tool_use_id": call_id, "content": content }]
             }),
@@ -211,13 +244,14 @@ pub fn build_request(ep: &Endpoint, system: &str, tools: &[ToolSpec], msgs: &[Ms
     }
     match ep.wire {
         WireKind::OpenAi => body["stream_options"] = json!({ "include_usage": true }),
+        WireKind::Ollama => {}
         WireKind::Anthropic => {
             body["system"] = json!(system);
             body["max_tokens"] = json!(ep.max_tokens);
         }
     }
-    if ep.is_ollama() || ep.num_ctx.is_some() {
-        body["options"] = json!({ "num_ctx": ep.num_ctx.unwrap_or(65536) });
+    if ep.is_ollama() || ep.wire == WireKind::Ollama || ep.num_ctx.is_some() {
+        body["options"] = json!({ "num_ctx": ep.num_ctx.unwrap_or(DEFAULT_NUM_CTX) });
     }
     body
 }
@@ -248,6 +282,27 @@ impl SseDecoder {
             }
         }
         events
+    }
+}
+
+/// Splits a byte stream into lines of newline-delimited JSON (Ollama's streaming format).
+#[derive(Default)]
+pub struct NdjsonDecoder {
+    buf: Vec<u8>,
+}
+
+impl NdjsonDecoder {
+    pub fn feed(&mut self, chunk: &[u8]) -> Vec<String> {
+        self.buf.extend_from_slice(chunk);
+        let mut lines = Vec::new();
+        while let Some(pos) = self.buf.iter().position(|&b| b == b'\n') {
+            let raw: Vec<u8> = self.buf.drain(..=pos).collect();
+            let line = String::from_utf8_lossy(&raw).trim().to_string();
+            if !line.is_empty() {
+                lines.push(line);
+            }
+        }
+        lines
     }
 }
 
@@ -306,6 +361,44 @@ impl Accumulator {
             if let Some(a) = tc["function"]["arguments"].as_str() {
                 call.arguments.push_str(a);
             }
+        }
+        Ok(())
+    }
+
+    pub fn feed_ollama(&mut self, v: &Value) -> Result<(), HarnessError> {
+        if let Some(err) = v.get("error") {
+            return Err(HarnessError::Model(
+                err.as_str().unwrap_or("model error").to_string(),
+            ));
+        }
+        let m = &v["message"];
+        if let Some(t) = m["content"].as_str() {
+            self.text.push_str(t);
+        }
+        if let Some(t) = m["thinking"].as_str() {
+            self.reasoning.push_str(t);
+        }
+        for tc in m["tool_calls"].as_array().into_iter().flatten() {
+            let f = &tc["function"];
+            // Ollama sends arguments as an object; keep strings as-is so repair can handle them.
+            let arguments = match &f["arguments"] {
+                Value::String(s) => s.clone(),
+                Value::Null => "{}".to_string(),
+                other => other.to_string(),
+            };
+            let idx = self.calls.len();
+            self.calls.insert(
+                idx,
+                RawCall {
+                    id: String::new(),
+                    name: f["name"].as_str().unwrap_or_default().to_string(),
+                    arguments,
+                },
+            );
+        }
+        if v["done"] == true {
+            self.usage.input_tokens = v["prompt_eval_count"].as_u64().unwrap_or(0);
+            self.usage.output_tokens = v["eval_count"].as_u64().unwrap_or(0);
         }
         Ok(())
     }
@@ -405,12 +498,12 @@ impl WireClient {
 
     fn authorize(&self, rb: reqwest::RequestBuilder) -> reqwest::RequestBuilder {
         match (&self.endpoint.api_key, self.endpoint.wire) {
-            (Some(k), WireKind::OpenAi) => rb.bearer_auth(k),
+            (Some(k), WireKind::OpenAi | WireKind::Ollama) => rb.bearer_auth(k),
             (Some(k), WireKind::Anthropic) => rb
                 .header("x-api-key", k)
                 .header("anthropic-version", "2023-06-01"),
             (None, WireKind::Anthropic) => rb.header("anthropic-version", "2023-06-01"),
-            (None, WireKind::OpenAi) => rb,
+            (None, WireKind::OpenAi | WireKind::Ollama) => rb,
         }
     }
 
@@ -418,7 +511,7 @@ impl WireClient {
     pub async fn first_model(&self) -> Result<String, HarnessError> {
         let url = match self.endpoint.wire {
             WireKind::OpenAi => format!("{}/models", self.endpoint.base_url.trim_end_matches('/')),
-            WireKind::Anthropic => self.endpoint.models_url(),
+            WireKind::Anthropic | WireKind::Ollama => self.endpoint.models_url(),
         };
         let res = self
             .authorize(self.http.get(&url))
@@ -462,7 +555,11 @@ impl WireClient {
             ));
         }
         let mut stream = res.bytes_stream();
-        let (mut sse, mut acc) = (SseDecoder::default(), Accumulator::default());
+        let (mut sse, mut nd, mut acc) = (
+            SseDecoder::default(),
+            NdjsonDecoder::default(),
+            Accumulator::default(),
+        );
         loop {
             let next = tokio::time::timeout(self.endpoint.idle_timeout, stream.next())
                 .await
@@ -474,7 +571,12 @@ impl WireClient {
                 })?;
             let Some(chunk) = next else { break };
             let chunk = chunk.map_err(|e| HarnessError::Http(e.to_string()))?;
-            for data in sse.feed(&chunk) {
+            let items = if self.endpoint.wire == WireKind::Ollama {
+                nd.feed(&chunk)
+            } else {
+                sse.feed(&chunk)
+            };
+            for data in items {
                 if data.trim() == "[DONE]" {
                     continue;
                 }
@@ -483,6 +585,7 @@ impl WireClient {
                 match self.endpoint.wire {
                     WireKind::OpenAi => acc.feed_openai(&v)?,
                     WireKind::Anthropic => acc.feed_anthropic(&v)?,
+                    WireKind::Ollama => acc.feed_ollama(&v)?,
                 }
             }
         }
@@ -546,7 +649,7 @@ mod tests {
             .map(|t| t["function"]["name"].as_str().unwrap())
             .collect();
         assert_eq!(names, ["finish_task", "read_file", "write_file"]);
-        assert_eq!(body["options"]["num_ctx"], 65536);
+        assert_eq!(body["options"]["num_ctx"], DEFAULT_NUM_CTX);
         let mut custom = ep(WireKind::OpenAi, "http://127.0.0.1:11434/v1");
         custom.num_ctx = Some(8192);
         assert_eq!(
@@ -575,10 +678,11 @@ mod tests {
             },
             Msg::Tool {
                 call_id: "c1".into(),
+                name: "read_file".into(),
                 content: "1#AA| fn a() {}".into(),
             },
         ];
-        for wire in [WireKind::OpenAi, WireKind::Anthropic] {
+        for wire in [WireKind::OpenAi, WireKind::Anthropic, WireKind::Ollama] {
             let e = ep(wire, "http://h/v1");
             let before = build_request(&e, "sys", &[spec("read_file")], &msgs)["messages"]
                 .as_array()
@@ -615,10 +719,12 @@ mod tests {
             },
             Msg::Tool {
                 call_id: "a".into(),
+                name: "x".into(),
                 content: "ra".into(),
             },
             Msg::Tool {
                 call_id: "b".into(),
+                name: "y".into(),
                 content: "rb".into(),
             },
         ];

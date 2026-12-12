@@ -157,6 +157,7 @@ pub async fn run_agent(
             }
             history.push(Msg::Tool {
                 call_id: rec.id.clone(),
+                name: rec.name.clone(),
                 content: content.content,
             });
         }

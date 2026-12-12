@@ -71,7 +71,7 @@
 - [x] Implement RTK-style **Tool-Output Trimmer** (deduplicates repeated compiler/test stack frames and caps huge grep/diff outputs before appending to history).
 - [x] **DoD Tests:** Run repo-map generator on Anvil's own workspace (`D:\VIBERCODE\anvil`) and verify deterministic byte-identical output across repeated runs within the token budget.
 
-#### M3.2 — `crates/local-harness`: Hashline Edit, Byte-0 KV Stabilizer & Wire Clients — **[DONE; not yet validated on a real model, see PROGRESS]**
+#### M3.2 — `crates/local-harness`: Hashline Edit, Byte-0 KV Stabilizer & Wire Clients — **[DONE; validated on Ollama qwen3:4b, see PROGRESS]**
 - [x] Add `crates/local-harness` implementing `EngineAdapter` for `transport = "builtin_local"`.
 - [x] Implement **Hashline Engine (`src/hashline.rs`)**:
   - `read_file` returns `<line_num>#<2-char-base32-xxhash3>| <code>`.

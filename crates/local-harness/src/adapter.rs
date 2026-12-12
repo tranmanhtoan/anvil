@@ -30,9 +30,9 @@ pub struct LocalConfig {
 impl Default for LocalConfig {
     fn default() -> Self {
         Self {
-            base_url: "http://127.0.0.1:11434/v1".into(),
+            base_url: "http://127.0.0.1:11434".into(),
             model: None,
-            wire: WireKind::OpenAi,
+            wire: WireKind::Ollama,
             api_key: None,
             num_ctx: None,
             limits: AgentLimits::default(),
@@ -42,7 +42,7 @@ impl Default for LocalConfig {
 }
 
 impl LocalConfig {
-    /// `ANVIL_LOCAL_BASE_URL`, `ANVIL_LOCAL_MODEL`, `ANVIL_LOCAL_WIRE` (`openai` | `anthropic`),
+    /// `ANVIL_LOCAL_BASE_URL`, `ANVIL_LOCAL_MODEL`, `ANVIL_LOCAL_WIRE` (`ollama` | `openai` | `anthropic`; inferred from the URL when unset),
     /// `ANVIL_LOCAL_API_KEY`, `ANVIL_LOCAL_NUM_CTX`. Defaults target Ollama on its usual port.
     pub fn from_env() -> Self {
         let var = |k: &str| std::env::var(k).ok().filter(|v| !v.trim().is_empty());
@@ -53,10 +53,20 @@ impl LocalConfig {
         c.model = var("ANVIL_LOCAL_MODEL");
         c.api_key = var("ANVIL_LOCAL_API_KEY");
         c.num_ctx = var("ANVIL_LOCAL_NUM_CTX").and_then(|v| v.parse().ok());
-        if var("ANVIL_LOCAL_WIRE").is_some_and(|w| w.eq_ignore_ascii_case("anthropic")) {
-            c.wire = WireKind::Anthropic;
-        }
+        c.wire = wire_for(var("ANVIL_LOCAL_WIRE").as_deref(), &c.base_url);
         c
+    }
+}
+
+/// An explicit `openai` / `anthropic` / `ollama` wins; otherwise Ollama's port means its
+/// native API, anything else is assumed to speak the OpenAI wire (LM Studio, vLLM, ...).
+pub fn wire_for(explicit: Option<&str>, base_url: &str) -> WireKind {
+    match explicit.map(str::to_ascii_lowercase).as_deref() {
+        Some("anthropic") => WireKind::Anthropic,
+        Some("openai") => WireKind::OpenAi,
+        Some("ollama") => WireKind::Ollama,
+        _ if base_url.contains(":11434") => WireKind::Ollama,
+        _ => WireKind::OpenAi,
     }
 }
 
@@ -122,5 +132,28 @@ impl EngineAdapter for LocalAdapter {
 impl From<crate::HarnessError> for AdapterError {
     fn from(e: crate::HarnessError) -> Self {
         AdapterError::Execution(e.to_string())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn wire_is_inferred_unless_set() {
+        assert_eq!(wire_for(None, "http://127.0.0.1:11434"), WireKind::Ollama);
+        assert_eq!(
+            wire_for(None, "http://127.0.0.1:11434/v1"),
+            WireKind::Ollama
+        );
+        assert_eq!(wire_for(None, "http://127.0.0.1:1234/v1"), WireKind::OpenAi);
+        assert_eq!(
+            wire_for(Some("OpenAI"), "http://127.0.0.1:11434/v1"),
+            WireKind::OpenAi
+        );
+        assert_eq!(
+            wire_for(Some("anthropic"), "http://h:1"),
+            WireKind::Anthropic
+        );
     }
 }

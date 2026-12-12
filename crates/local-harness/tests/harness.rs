@@ -98,6 +98,23 @@ fn render(step: &Step, n: usize, wire: WireKind) -> String {
             out.push_str("data: [DONE]\n\n");
             out
         }
+        WireKind::Ollama => {
+            for t in [&t1, &t2].into_iter().filter(|t| !t.is_empty()) {
+                ev.push((
+                    "line",
+                    json!({"message":{"role":"assistant","content":t},"done":false}),
+                ));
+            }
+            for c in &step.calls {
+                let args = match &step.raw_args {
+                    Some(raw) => json!(raw),
+                    None => c.1.clone(),
+                };
+                ev.push(("line", json!({"message":{"role":"assistant","content":"","tool_calls":[{"function":{"name":c.0,"arguments":args}}]},"done":false})));
+            }
+            ev.push(("line", json!({"message":{"role":"assistant","content":""},"done":true,"prompt_eval_count":10,"eval_count":5})));
+            ev.iter().map(|(_, v)| format!("{v}\n")).collect()
+        }
         WireKind::Anthropic => {
             ev.push(("message_start", json!({"type":"message_start","message":{"usage":{"input_tokens":10,"cache_read_input_tokens":4}}})));
             let mut idx = 0;
@@ -168,6 +185,10 @@ async fn rig(wire: WireKind, script: Vec<Step>) -> Rig {
             post(|State(m): State<Arc<Mock>>, Json(b): Json<Value>| serve(m, WireKind::OpenAi, b)),
         )
         .route(
+            "/api/chat",
+            post(|State(m): State<Arc<Mock>>, Json(b): Json<Value>| serve(m, WireKind::Ollama, b)),
+        )
+        .route(
             "/v1/messages",
             post(|State(m): State<Arc<Mock>>, Json(b): Json<Value>| {
                 serve(m, WireKind::Anthropic, b)
@@ -200,7 +221,7 @@ async fn rig(wire: WireKind, script: Vec<Step>) -> Rig {
         TurnRateLimiter::per_minute(1000),
     ));
     let cfg = LocalConfig {
-        base_url: if wire == WireKind::OpenAi {
+        base_url: if wire != WireKind::Anthropic && wire != WireKind::Ollama {
             format!("{base}/v1")
         } else {
             base
@@ -284,7 +305,7 @@ fn five_step_script() -> Vec<Step> {
 
 #[tokio::test]
 async fn read_edit_finish_modifies_the_worktree_and_keeps_the_prefix_byte_identical() {
-    for wire in [WireKind::OpenAi, WireKind::Anthropic] {
+    for wire in [WireKind::OpenAi, WireKind::Anthropic, WireKind::Ollama] {
         let r = rig(wire, five_step_script()).await;
         let out = r.run(AutonomyTier::Medium).await;
 
@@ -317,7 +338,7 @@ async fn read_edit_finish_modifies_the_worktree_and_keeps_the_prefix_byte_identi
                 out.usage.output_tokens,
                 out.usage.cached_tokens
             ),
-            (50, 25, 20),
+            (50, 25, if wire == WireKind::Ollama { 0 } else { 20 }),
             "{wire:?}"
         );
         let last = out.events.last().unwrap();
@@ -334,7 +355,7 @@ async fn read_edit_finish_modifies_the_worktree_and_keeps_the_prefix_byte_identi
         let reqs = r.requests();
         assert_eq!(reqs.len(), 5);
         let system_of = |q: &Value| match wire {
-            WireKind::OpenAi => q["messages"][0].clone(),
+            WireKind::OpenAi | WireKind::Ollama => q["messages"][0].clone(),
             WireKind::Anthropic => q["system"].clone(),
         };
         let system = system_of(&reqs[0]).to_string();
@@ -367,7 +388,7 @@ async fn read_edit_finish_modifies_the_worktree_and_keeps_the_prefix_byte_identi
             }
         }
         let names: Vec<_> = match wire {
-            WireKind::OpenAi => reqs[0]["tools"]
+            WireKind::OpenAi | WireKind::Ollama => reqs[0]["tools"]
                 .as_array()
                 .unwrap()
                 .iter()
