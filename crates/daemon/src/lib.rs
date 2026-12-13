@@ -101,7 +101,9 @@ impl AppState {
             .get(engine_id)
             .ok_or_else(|| ApiError::BadRequest(format!("unknown engine '{engine_id}'")))?;
         match manifest.transport {
-            anvil_protocol::TransportKind::Mock => Ok(Box::new(MockReplayAdapter)),
+            anvil_protocol::TransportKind::Mock => {
+                Ok(Box::new(MockReplayAdapter::new(manifest.id.clone())))
+            }
             anvil_protocol::TransportKind::AcpStdio => Ok(Box::new(AcpAdapter::new(
                 manifest.clone(),
                 self.broker.clone(),

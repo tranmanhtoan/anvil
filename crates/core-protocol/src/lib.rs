@@ -7,6 +7,7 @@ pub mod events;
 pub mod fleet;
 pub mod knowledge;
 pub mod pack;
+pub mod preamble;
 pub mod preflight;
 pub mod session;
 pub mod specs;

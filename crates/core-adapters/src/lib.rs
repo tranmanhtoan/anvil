@@ -6,6 +6,7 @@ use anvil_protocol::{AdapterManifest, AutonomyTier, EventKind, ManifestError};
 pub mod acp;
 pub mod codex;
 pub mod health;
+mod mock_ext;
 pub mod ndjson;
 pub mod probe;
 mod rpc;
@@ -261,17 +262,47 @@ pub trait EngineAdapter: Send + Sync {
 /// - `write:<rel_path>:<content>` -> creates/overwrites a file inside the worktree
 /// - `delete:<rel_path>` -> deletes a file inside the worktree
 /// - anything else -> echoes a deterministic assistant response without mutating files
-pub struct MockReplayAdapter;
+pub struct MockReplayAdapter {
+    engine_id: String,
+}
+impl MockReplayAdapter {
+    /// A mock engine that answers to `engine_id`, so scoped `fail[..]`/`quota[..]` directives
+    /// can target one of several mock engines.
+    pub fn new(engine_id: impl Into<String>) -> Self {
+        Self {
+            engine_id: engine_id.into(),
+        }
+    }
+}
+impl Default for MockReplayAdapter {
+    fn default() -> Self {
+        Self::new("mock")
+    }
+}
 
 #[async_trait]
 impl EngineAdapter for MockReplayAdapter {
     fn id(&self) -> &str {
-        "mock"
+        &self.engine_id
     }
 
     async fn run_turn(&self, input: TurnInput) -> AdapterResult<TurnOutput> {
         let mut events = Vec::new();
-        let prompt = input.prompt.trim();
+        let (stripped, _) = mock_ext::effective_prompt(&input.prompt);
+        let prompt = stripped.trim();
+        let mut quota = Vec::new();
+        match mock_ext::parse_directive(&input.prompt, &self.engine_id) {
+            Some(mock_ext::Directive::Fail(message)) => {
+                return Err(AdapterError::Execution(message));
+            }
+            Some(mock_ext::Directive::Quota(percent)) => {
+                let now = std::time::SystemTime::now()
+                    .duration_since(std::time::UNIX_EPOCH)
+                    .map_or(0, |d| d.as_secs() as i64);
+                quota.push(mock_ext::quota_window(percent, now));
+            }
+            None => {}
+        }
 
         if let Some(rest) = prompt.strip_prefix("write:") {
             let mut parts = rest.splitn(2, ':');
@@ -334,7 +365,7 @@ impl EngineAdapter for MockReplayAdapter {
             events,
             cost_usd: 0.0,
             usage: TokenUsage::default(),
-            quota: Vec::new(),
+            quota,
         })
     }
 }
@@ -380,7 +411,7 @@ mod tests {
     #[tokio::test]
     async fn mock_adapter_writes_and_rejects_path_traversal() {
         let dir = tempfile::tempdir().unwrap();
-        let adapter = MockReplayAdapter;
+        let adapter = MockReplayAdapter::default();
 
         let out = adapter
             .run_turn(TurnInput {
