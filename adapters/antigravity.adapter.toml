@@ -1,6 +1,7 @@
 schema_version = 1
 id = "antigravity"
 display_name = "Google Antigravity"
+vendor = "google"
 transport = "acp_stdio"
 
 [binary]
@@ -19,6 +20,7 @@ supports_acp_terminal = true
 supports_mcp_injection = true
 supports_native_fork = false
 supports_steering = false
+multimodal = true
 
 [healthcheck]
 command = ["agy", "--version"]

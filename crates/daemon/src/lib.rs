@@ -241,7 +241,10 @@ pub fn build_router(state: AppState) -> Router {
         .route("/v1/current", get(ux::current))
         .route("/v1/mcp", get(mcp::overview))
         .route("/v1/mcp/servers", post(mcp::add_server))
-        .route("/v1/mcp/servers/{name}", axum::routing::delete(mcp::remove_server))
+        .route(
+            "/v1/mcp/servers/{name}",
+            axum::routing::delete(mcp::remove_server),
+        )
         .route("/v1/mcp/servers/{name}/login", post(mcp::login))
         .route("/v1/mcp/servers/{name}/logout", post(mcp::logout))
         .route("/v1/mcp/always-allowed/remove", post(mcp::forget))
@@ -252,7 +255,10 @@ pub fn build_router(state: AppState) -> Router {
         // Engines reach the gateway with the per-turn key in the path, not the daemon token.
         .route("/mcp/{key}", post(mcp::endpoint).get(mcp::endpoint_get))
         // MCP clients probe for OAuth metadata; the gateway has none (the key is the credential).
-        .route("/.well-known/{*rest}", get(|| async { StatusCode::NOT_FOUND }))
+        .route(
+            "/.well-known/{*rest}",
+            get(|| async { StatusCode::NOT_FOUND }),
+        )
         // Outermost, so CORS preflights are answered before the token check.
         .layer(auth::cors_layer(&state.cors_origins))
         .with_state(state)
@@ -542,7 +548,10 @@ async fn send_turn(
             prompt: req.prompt,
             autonomy_tier: session.autonomy_tier,
             mcp_url: mcp_turn.as_ref().map(|t| t.url.clone()),
-            mcp_servers: mcp_turn.as_ref().map(|t| t.servers.clone()).unwrap_or_default(),
+            mcp_servers: mcp_turn
+                .as_ref()
+                .map(|t| t.servers.clone())
+                .unwrap_or_default(),
         })
         .await;
     drop(mcp_turn);
@@ -598,6 +607,7 @@ async fn send_turn(
                 session: updated,
                 events: emitted,
                 shadow_sha: Some(post_sha),
+                failover: None,
             }))
         }
         Err(err) => {
@@ -970,6 +980,8 @@ mod tests {
             .post(format!("{base}/v1/sessions/{sid}/turn"))
             .json(&SendTurnRequest {
                 prompt: "hi".into(),
+                has_image: None,
+                new_wave: None,
             })
             .send()
             .await
@@ -1107,6 +1119,8 @@ mod tests {
                 engine_id: "mock".into(),
                 autonomy_tier: anvil_protocol::AutonomyTier::Low,
                 budget_limit_usd: Some(5.0),
+                route_prompt: None,
+                route_has_image: None,
             })
             .send()
             .await
@@ -1130,6 +1144,8 @@ mod tests {
             .post(format!("{base}/v1/sessions/{}/turn", sess.id))
             .json(&SendTurnRequest {
                 prompt: "write:feature.rs:pub fn answer() -> u32 { 42 }\n".into(),
+                has_image: None,
+                new_wave: None,
             })
             .send()
             .await
@@ -1491,6 +1507,8 @@ mod tests {
                 engine_id: "mock".into(),
                 autonomy_tier: anvil_protocol::AutonomyTier::Low,
                 budget_limit_usd: None,
+                route_prompt: None,
+                route_has_image: None,
             })
             .send()
             .await

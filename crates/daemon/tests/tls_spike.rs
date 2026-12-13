@@ -6,7 +6,9 @@ use axum_server::tls_rustls::RustlsConfig;
 async fn tls_listener_and_reqwest_client_work_with_ring() {
     #[allow(deprecated)]
     let _ = rustls::crypto::ring::default_provider().install_default();
-    let cert = rcgen::generate_simple_self_signed(vec!["127.0.0.1".to_string(), "localhost".to_string()]).unwrap();
+    let cert =
+        rcgen::generate_simple_self_signed(vec!["127.0.0.1".to_string(), "localhost".to_string()])
+            .unwrap();
     let cert_pem = cert.cert.pem();
     let key_pem = cert.key_pair.serialize_pem();
     let config = RustlsConfig::from_pem(cert_pem.clone().into_bytes(), key_pem.into_bytes())
@@ -23,7 +25,10 @@ async fn tls_listener_and_reqwest_client_work_with_ring() {
             .unwrap();
     });
     let ca = reqwest::Certificate::from_pem(cert_pem.as_bytes()).unwrap();
-    let client = reqwest::Client::builder().add_root_certificate(ca).build().unwrap();
+    let client = reqwest::Client::builder()
+        .add_root_certificate(ca)
+        .build()
+        .unwrap();
     let body = client
         .get(format!("https://localhost:{}/ping", addr.port()))
         .send()

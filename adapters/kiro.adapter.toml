@@ -1,6 +1,7 @@
 schema_version = 1
 id = "kiro"
 display_name = "AWS Kiro"
+vendor = "aws"
 transport = "acp_stdio"
 
 [binary]

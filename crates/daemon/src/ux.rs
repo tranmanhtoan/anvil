@@ -179,6 +179,8 @@ pub(crate) async fn ask(
                     engine_id,
                     autonomy_tier: tier(&state)?.default_autonomy(),
                     budget_limit_usd: None,
+                    route_prompt: None,
+                    route_has_image: None,
                 }),
             )
             .await?;
@@ -188,7 +190,11 @@ pub(crate) async fn ask(
     let Json(turn) = crate::send_turn(
         State(state.clone()),
         AxumPath(session.id.clone()),
-        Json(SendTurnRequest { prompt: req.prompt }),
+        Json(SendTurnRequest {
+            prompt: req.prompt,
+            has_image: None,
+            new_wave: None,
+        }),
     )
     .await?;
     Ok(Json(AskResponse {
@@ -520,7 +526,13 @@ fn free_bytes(path: &Path) -> Option<u64> {
         .output()
         .ok()?;
     let text = String::from_utf8_lossy(&out.stdout);
-    let kib: u64 = text.lines().nth(1)?.split_whitespace().nth(3)?.parse().ok()?;
+    let kib: u64 = text
+        .lines()
+        .nth(1)?
+        .split_whitespace()
+        .nth(3)?
+        .parse()
+        .ok()?;
     Some(kib * 1024)
 }
 
@@ -532,7 +544,9 @@ pub(crate) async fn session_disk(
 ) -> Result<Json<anvil_protocol::SessionDiskResponse>, ApiError> {
     let session = state.store.get_session(&id)?;
     if session.status == SessionStatus::Done {
-        return Err(ApiError::Conflict("session is closed; its sandbox is gone".into()));
+        return Err(ApiError::Conflict(
+            "session is closed; its sandbox is gone".into(),
+        ));
     }
     let worktree = PathBuf::from(&session.worktree_path);
     let shadow = state

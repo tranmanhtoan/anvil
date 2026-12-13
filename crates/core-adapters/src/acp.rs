@@ -325,18 +325,19 @@ impl EngineAdapter for AcpAdapter {
         };
         let cwd = input.worktree_path.to_string_lossy().into_owned();
         let turn = async {
-            let init = rpc.call(
-                &mut h,
-                "initialize",
-                json!({
-                    "protocolVersion": 1,
-                    "clientCapabilities": {
-                        "fs": { "readTextFile": true, "writeTextFile": true },
-                        "terminal": false
-                    }
-                }),
-            )
-            .await?;
+            let init = rpc
+                .call(
+                    &mut h,
+                    "initialize",
+                    json!({
+                        "protocolVersion": 1,
+                        "clientCapabilities": {
+                            "fs": { "readTextFile": true, "writeTextFile": true },
+                            "terminal": false
+                        }
+                    }),
+                )
+                .await?;
             let s = rpc
                 .call(
                     &mut h,
@@ -518,7 +519,10 @@ mod mcp_tests {
     #[test]
     fn the_gateway_is_offered_only_to_agents_with_http_mcp() {
         let yes = json!({ "agentCapabilities": { "mcpCapabilities": { "http": true } } });
-        assert_eq!(mcp_servers(&yes, Some("http://x/mcp/k"))[0]["url"], "http://x/mcp/k");
+        assert_eq!(
+            mcp_servers(&yes, Some("http://x/mcp/k"))[0]["url"],
+            "http://x/mcp/k"
+        );
         assert_eq!(mcp_servers(&yes, None), json!([]));
         assert_eq!(mcp_servers(&json!({}), Some("http://x")), json!([]));
     }

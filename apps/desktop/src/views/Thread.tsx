@@ -93,6 +93,19 @@ function EventRow({ e }: { e: SessionEvent }) {
           <span>Handed over from {text(p.source_engine_id)}: {text(p.goal)}</span>
         </div>
       )
+    case 'failover':
+      return (
+        <div className="flex max-w-[78%] items-start gap-2.5 rounded-xl border border-line bg-surface px-3.5 py-2.5 text-[13px] text-ink-2 shadow-card">
+          <Icon name="fork" size={16} className="mt-0.5 text-route-kiro" />
+          <span>Switched from {text(p.from_engine)} to {text(p.to_engine)}: {text(p.reason)}</span>
+        </div>
+      )
+    case 'model_switch':
+      return (
+        <div className="text-xs text-ink-3">
+          Model changed{p.to ? ` to ${text(p.to)}` : ''}
+        </div>
+      )
     case 'error':
       return (
         <div className="flex max-w-[78%] items-start gap-2.5 rounded-xl border border-bad/30 bg-bad-soft px-3.5 py-2.5 text-[13.5px] text-bad">

@@ -192,7 +192,11 @@ impl Handler for Client {
                 let ok = bare
                     && self
                         .gate
-                        .authorize("mcp", ToolCategory::Network, &format!("{server}: {message}"))
+                        .authorize(
+                            "mcp",
+                            ToolCategory::Network,
+                            &format!("{server}: {message}"),
+                        )
                         .await
                         .is_ok();
                 Ok(json!({ "action": if ok { "accept" } else { "decline" } }))
@@ -328,7 +332,10 @@ mod quota_tests {
         }});
         let w = quota_windows(&res);
         assert_eq!(w.len(), 2);
-        assert_eq!((w[0].label.as_str(), w[0].used_percent), ("5-hour window", 37));
+        assert_eq!(
+            (w[0].label.as_str(), w[0].used_percent),
+            ("5-hour window", 37)
+        );
         assert_eq!(w[0].resets_at, Some(1797102503));
         assert_eq!(w[1].label, "7-day window");
         assert_eq!(w[1].resets_at, None);
@@ -382,11 +389,17 @@ mod mcp_tests {
     async fn a_form_elicitation_is_declined_and_a_bare_one_goes_through_the_broker() {
         let mut c = client(AutonomyTier::ReadOnly);
         let form = json!({"serverName": "atlassian", "mode": "form", "message": "Fill in", "requestedSchema": {"properties": {"x": {}}}});
-        let r = c.request("mcpServer/elicitation/request", &form).await.unwrap();
+        let r = c
+            .request("mcpServer/elicitation/request", &form)
+            .await
+            .unwrap();
         assert_eq!(r["action"], "decline");
         // read_only tier never allows a network category action, so the bare one is declined too.
         let bare = json!({"serverName": "atlassian", "mode": "form", "message": "Create issue?", "requestedSchema": {"properties": {}}});
-        let r = c.request("mcpServer/elicitation/request", &bare).await.unwrap();
+        let r = c
+            .request("mcpServer/elicitation/request", &bare)
+            .await
+            .unwrap();
         assert_eq!(r["action"], "decline");
     }
 }

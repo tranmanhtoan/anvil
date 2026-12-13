@@ -1,11 +1,16 @@
 pub mod adapter;
 pub mod api;
 pub mod approval;
+pub mod device;
 pub mod envpath;
 pub mod events;
+pub mod fleet;
+pub mod knowledge;
+pub mod pack;
 pub mod preflight;
 pub mod session;
 pub mod specs;
+pub mod team;
 pub mod ux;
 
 pub use adapter::*;
@@ -16,4 +21,5 @@ pub use events::*;
 pub use preflight::*;
 pub use session::*;
 pub use specs::*;
+pub use team::*;
 pub use ux::*;

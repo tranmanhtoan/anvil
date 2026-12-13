@@ -55,7 +55,12 @@ impl Gateway {
     }
 
     /// Answers one JSON-RPC message; `None` for notifications and responses.
-    pub async fn handle(&self, ctx: &CallContext, auth: &dyn Authorizer, msg: Value) -> Option<Value> {
+    pub async fn handle(
+        &self,
+        ctx: &CallContext,
+        auth: &dyn Authorizer,
+        msg: Value,
+    ) -> Option<Value> {
         let id = msg.get("id").cloned()?;
         let method = msg["method"].as_str()?;
         let result = match method {
@@ -114,7 +119,10 @@ impl Gateway {
         let Some((up, tool)) = self.split(full) else {
             return failure(format!("unknown tool '{full}'"));
         };
-        let arguments = params.get("arguments").cloned().unwrap_or_else(|| json!({}));
+        let arguments = params
+            .get("arguments")
+            .cloned()
+            .unwrap_or_else(|| json!({}));
         let read_only = self
             .upstream_tools(up)
             .await

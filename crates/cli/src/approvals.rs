@@ -119,7 +119,10 @@ pub async fn decide(
     approve: bool,
 ) -> anyhow::Result<()> {
     let items = pending(client, base).await?;
-    let matches: Vec<&Approval> = items.iter().filter(|a| a.id.starts_with(id) || a.id.ends_with(id)).collect();
+    let matches: Vec<&Approval> = items
+        .iter()
+        .filter(|a| a.id.starts_with(id) || a.id.ends_with(id))
+        .collect();
     let target = match matches.as_slice() {
         [one] => *one,
         [] => bail!("no pending approval starts with '{id}'. See `anvil approvals`."),

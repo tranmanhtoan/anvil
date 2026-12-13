@@ -1,6 +1,7 @@
 schema_version = 1
 id = "claude-code"
 display_name = "Anthropic Claude Code"
+vendor = "anthropic"
 transport = "ndjson_stdio"
 
 [binary]
@@ -19,6 +20,7 @@ supports_acp_terminal = false
 supports_mcp_injection = true
 supports_native_fork = false
 supports_steering = false
+multimodal = true
 
 [healthcheck]
 command = ["claude", "--version"]

@@ -1,6 +1,7 @@
 schema_version = 1
 id = "local"
 display_name = "Local LLM Harness (Ollama / LM Studio / vLLM / oMLX)"
+vendor = "local"
 transport = "builtin_local"
 
 [auth]

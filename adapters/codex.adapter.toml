@@ -1,6 +1,7 @@
 schema_version = 1
 id = "codex"
 display_name = "OpenAI Codex"
+vendor = "openai"
 transport = "native_rpc"
 
 [binary]

@@ -1,6 +1,8 @@
 use serde::{Deserialize, Serialize};
 
-use crate::{AdapterManifest, AutonomyTier, HandoffPacket, Project, Session, SessionEvent};
+use crate::{
+    AdapterManifest, AutonomyTier, FailoverInfo, HandoffPacket, Project, Session, SessionEvent,
+};
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct HealthResponse {
@@ -26,6 +28,11 @@ pub struct CreateSessionRequest {
     pub autonomy_tier: AutonomyTier,
     #[serde(default)]
     pub budget_limit_usd: Option<f64>,
+    /// With `engine_id = "auto"`: the prompt the router classifies.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub route_prompt: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub route_has_image: Option<bool>,
 }
 
 fn default_autonomy() -> AutonomyTier {
@@ -35,6 +42,12 @@ fn default_autonomy() -> AutonomyTier {
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct SendTurnRequest {
     pub prompt: String,
+    /// Labels the task as multimodal for statistics; no image bytes are transported.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub has_image: Option<bool>,
+    /// Starts a new Task Wave (skill snapshot refresh).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub new_wave: Option<bool>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -42,6 +55,9 @@ pub struct SendTurnResponse {
     pub session: Session,
     pub events: Vec<SessionEvent>,
     pub shadow_sha: Option<String>,
+    /// Set when the turn ran on a different engine after a failover.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub failover: Option<FailoverInfo>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -112,4 +128,27 @@ pub struct AdapterHealth {
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct AdaptersHealthResponse {
     pub adapters: Vec<AdapterHealth>,
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn phase1_request_bodies_still_deserialize() {
+        let r: SendTurnRequest = serde_json::from_str(r#"{"prompt":"hi"}"#).unwrap();
+        assert_eq!((r.has_image, r.new_wave), (None, None));
+        let c: CreateSessionRequest =
+            serde_json::from_str(r#"{"project_id":"p","engine_id":"mock"}"#).unwrap();
+        assert!(c.route_prompt.is_none() && c.route_has_image.is_none());
+        assert_eq!(serde_json::to_string(&r).unwrap(), r#"{"prompt":"hi"}"#);
+    }
+
+    #[test]
+    fn phase1_turn_response_without_failover_deserializes() {
+        let raw = r#"{"session":{"id":"s","project_id":"p","parent_session_id":null,"engine_id":"mock","native_session_id":null,"worktree_id":"w","worktree_path":"/w","autonomy_tier":"low","status":"done","budget_limit_usd":null,"spent_usd":0.0,"created_at":"2024-01-01T00:00:00Z"},"events":[],"shadow_sha":null}"#;
+        let r: SendTurnResponse = serde_json::from_str(raw).unwrap();
+        assert!(r.failover.is_none());
+        assert!(!serde_json::to_string(&r).unwrap().contains("failover"));
+    }
 }

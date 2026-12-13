@@ -16,6 +16,8 @@ pub enum EventKind {
     ApprovalResolved,
     BudgetWarning,
     Error,
+    Failover,
+    ModelSwitch,
 }
 
 impl EventKind {
@@ -32,6 +34,8 @@ impl EventKind {
             Self::ApprovalResolved => "approval_resolved",
             Self::BudgetWarning => "budget_warning",
             Self::Error => "error",
+            Self::Failover => "failover",
+            Self::ModelSwitch => "model_switch",
         }
     }
 
@@ -48,6 +52,8 @@ impl EventKind {
             "approval_resolved" => Some(Self::ApprovalResolved),
             "budget_warning" => Some(Self::BudgetWarning),
             "error" => Some(Self::Error),
+            "failover" => Some(Self::Failover),
+            "model_switch" => Some(Self::ModelSwitch),
             _ => None,
         }
     }
@@ -95,4 +101,23 @@ pub enum AgUiFrame {
     Heartbeat {
         ts: DateTime<Utc>,
     },
+}
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn event_kind_strings_round_trip_including_phase2_kinds() {
+        for k in [
+            EventKind::TurnStart,
+            EventKind::Handoff,
+            EventKind::Error,
+            EventKind::Failover,
+            EventKind::ModelSwitch,
+        ] {
+            assert_eq!(EventKind::parse(k.as_str()), Some(k));
+        }
+        assert_eq!(EventKind::Failover.as_str(), "failover");
+        assert_eq!(EventKind::ModelSwitch.as_str(), "model_switch");
+    }
 }

@@ -4,7 +4,9 @@ use std::sync::Arc;
 use std::sync::Mutex;
 use std::sync::atomic::{AtomicBool, Ordering};
 
-use anvil_mcp::{Authorizer, CallContext, Gateway, OAuthStore, ToolDescriptor, Upstream, begin_login};
+use anvil_mcp::{
+    Authorizer, CallContext, Gateway, OAuthStore, ToolDescriptor, Upstream, begin_login,
+};
 use async_trait::async_trait;
 use axum::extract::State;
 use axum::http::{HeaderMap, StatusCode, header};
@@ -23,7 +25,9 @@ struct Fake {
 
 async fn resource_meta(State(f): State<Fake>) -> Json<Value> {
     let base = f.base.lock().unwrap().clone();
-    Json(json!({ "authorization_servers": [format!("{base}/as")], "scopes_supported": ["read", "write"] }))
+    Json(
+        json!({ "authorization_servers": [format!("{base}/as")], "scopes_supported": ["read", "write"] }),
+    )
 }
 
 async fn as_meta(State(f): State<Fake>) -> Json<Value> {
@@ -40,7 +44,10 @@ async fn register(Json(body): Json<Value>) -> Json<Value> {
     Json(json!({ "client_id": "cid" }))
 }
 
-async fn token(State(f): State<Fake>, Form(form): Form<std::collections::HashMap<String, String>>) -> Json<Value> {
+async fn token(
+    State(f): State<Fake>,
+    Form(form): Form<std::collections::HashMap<String, String>>,
+) -> Json<Value> {
     match form["grant_type"].as_str() {
         "authorization_code" => {
             assert_eq!(form["code"], "the-code");
@@ -57,7 +64,10 @@ async fn token(State(f): State<Fake>, Form(form): Form<std::collections::HashMap
 }
 
 async fn mcp(State(f): State<Fake>, headers: HeaderMap, Json(msg): Json<Value>) -> Response {
-    let auth = headers.get(header::AUTHORIZATION).and_then(|v| v.to_str().ok()).unwrap_or("");
+    let auth = headers
+        .get(header::AUTHORIZATION)
+        .and_then(|v| v.to_str().ok())
+        .unwrap_or("");
     let ok = auth == "Bearer tok2" || (auth == "Bearer tok1" && !f.revoked.load(Ordering::SeqCst));
     if !ok {
         return StatusCode::UNAUTHORIZED.into_response();
@@ -93,7 +103,10 @@ async fn start() -> (Fake, String) {
         refreshes: Arc::default(),
     };
     let app = Router::new()
-        .route("/.well-known/oauth-protected-resource/mcp", get(resource_meta))
+        .route(
+            "/.well-known/oauth-protected-resource/mcp",
+            get(resource_meta),
+        )
         .route("/.well-known/oauth-authorization-server/as", get(as_meta))
         .route("/register", post(register))
         .route("/token", post(token))
@@ -114,8 +127,15 @@ struct Recorder {
 #[async_trait]
 impl Authorizer for Recorder {
     async fn authorize(&self, _ctx: &CallContext, call: &ToolDescriptor) -> Result<(), String> {
-        self.seen.lock().unwrap().push((call.tool.clone(), call.read_only));
-        if call.tool == "addComment" { Err("not today".into()) } else { Ok(()) }
+        self.seen
+            .lock()
+            .unwrap()
+            .push((call.tool.clone(), call.read_only));
+        if call.tool == "addComment" {
+            Err("not today".into())
+        } else {
+            Ok(())
+        }
     }
 }
 
@@ -153,30 +173,94 @@ fn rpc(id: u64, method: &str, params: Value) -> Value {
 async fn lists_prefixed_sorted_tools_and_asks_before_every_call() {
     let dir = tempfile::tempdir().unwrap();
     let (_fake, gw) = signed_in_gateway(dir.path()).await;
-    let ctx = CallContext { session_id: "s".into() };
+    let ctx = CallContext {
+        session_id: "s".into(),
+    };
     let auth = Recorder::default();
 
-    let init = gw.handle(&ctx, &auth, rpc(1, "initialize", json!({ "protocolVersion": "2025-03-26" }))).await.unwrap();
+    let init = gw
+        .handle(
+            &ctx,
+            &auth,
+            rpc(1, "initialize", json!({ "protocolVersion": "2025-03-26" })),
+        )
+        .await
+        .unwrap();
     assert_eq!(init["result"]["protocolVersion"], "2025-03-26");
-    assert!(gw.handle(&ctx, &auth, json!({ "jsonrpc": "2.0", "method": "notifications/initialized" })).await.is_none());
+    assert!(
+        gw.handle(
+            &ctx,
+            &auth,
+            json!({ "jsonrpc": "2.0", "method": "notifications/initialized" })
+        )
+        .await
+        .is_none()
+    );
 
-    let list = gw.handle(&ctx, &auth, rpc(2, "tools/list", json!({}))).await.unwrap();
-    let names: Vec<_> = list["result"]["tools"].as_array().unwrap().iter().map(|t| t["name"].as_str().unwrap()).collect();
+    let list = gw
+        .handle(&ctx, &auth, rpc(2, "tools/list", json!({})))
+        .await
+        .unwrap();
+    let names: Vec<_> = list["result"]["tools"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|t| t["name"].as_str().unwrap())
+        .collect();
     assert_eq!(names, ["jira__addComment", "jira__getIssue"]);
 
-    let ok = gw.handle(&ctx, &auth, rpc(3, "tools/call", json!({ "name": "jira__getIssue", "arguments": { "key": "A-1" } }))).await.unwrap();
-    assert!(ok["result"]["content"][0]["text"].as_str().unwrap().contains("getIssue"), "{ok}");
+    let ok = gw
+        .handle(
+            &ctx,
+            &auth,
+            rpc(
+                3,
+                "tools/call",
+                json!({ "name": "jira__getIssue", "arguments": { "key": "A-1" } }),
+            ),
+        )
+        .await
+        .unwrap();
+    assert!(
+        ok["result"]["content"][0]["text"]
+            .as_str()
+            .unwrap()
+            .contains("getIssue"),
+        "{ok}"
+    );
 
-    let denied = gw.handle(&ctx, &auth, rpc(4, "tools/call", json!({ "name": "jira__addComment", "arguments": {} }))).await.unwrap();
+    let denied = gw
+        .handle(
+            &ctx,
+            &auth,
+            rpc(
+                4,
+                "tools/call",
+                json!({ "name": "jira__addComment", "arguments": {} }),
+            ),
+        )
+        .await
+        .unwrap();
     assert_eq!(denied["result"]["isError"], true);
-    assert!(denied["result"]["content"][0]["text"].as_str().unwrap().contains("Denied: not today"));
+    assert!(
+        denied["result"]["content"][0]["text"]
+            .as_str()
+            .unwrap()
+            .contains("Denied: not today")
+    );
 
-    let unknown = gw.handle(&ctx, &auth, rpc(5, "tools/call", json!({ "name": "nope" }))).await.unwrap();
+    let unknown = gw
+        .handle(&ctx, &auth, rpc(5, "tools/call", json!({ "name": "nope" })))
+        .await
+        .unwrap();
     assert_eq!(unknown["result"]["isError"], true);
 
     assert_eq!(
         *auth.seen.lock().unwrap(),
-        [("getIssue".to_string(), Some(true)), ("addComment".to_string(), None)]
+        [
+            ("getIssue".to_string(), Some(true)),
+            ("addComment".to_string(), None)
+        ]
     );
 }
 
@@ -184,12 +268,36 @@ async fn lists_prefixed_sorted_tools_and_asks_before_every_call() {
 async fn refreshes_the_token_once_after_a_401() {
     let dir = tempfile::tempdir().unwrap();
     let (fake, gw) = signed_in_gateway(dir.path()).await;
-    let ctx = CallContext { session_id: "s".into() };
+    let ctx = CallContext {
+        session_id: "s".into(),
+    };
     let auth = Recorder::default();
-    let first = gw.handle(&ctx, &auth, rpc(1, "tools/call", json!({ "name": "jira__getIssue", "arguments": {} }))).await.unwrap();
+    let first = gw
+        .handle(
+            &ctx,
+            &auth,
+            rpc(
+                1,
+                "tools/call",
+                json!({ "name": "jira__getIssue", "arguments": {} }),
+            ),
+        )
+        .await
+        .unwrap();
     assert!(first["result"]["isError"].is_null());
     fake.revoked.store(true, Ordering::SeqCst);
-    let again = gw.handle(&ctx, &auth, rpc(2, "tools/call", json!({ "name": "jira__getIssue", "arguments": {} }))).await.unwrap();
+    let again = gw
+        .handle(
+            &ctx,
+            &auth,
+            rpc(
+                2,
+                "tools/call",
+                json!({ "name": "jira__getIssue", "arguments": {} }),
+            ),
+        )
+        .await
+        .unwrap();
     assert!(again["result"]["isError"].is_null(), "{again}");
     assert_eq!(*fake.refreshes.lock().unwrap(), 1);
 }
@@ -199,7 +307,11 @@ async fn a_signed_out_server_contributes_no_tools() {
     let (_fake, base) = start().await;
     let dir = tempfile::tempdir().unwrap();
     let store = OAuthStore::new(dir.path());
-    let up = Arc::new(Upstream::new("jira", &format!("{base}/mcp"), store.source("jira")));
+    let up = Arc::new(Upstream::new(
+        "jira",
+        &format!("{base}/mcp"),
+        store.source("jira"),
+    ));
     let gw = Gateway::new(vec![up]);
     assert!(gw.tools().await.is_empty());
 }

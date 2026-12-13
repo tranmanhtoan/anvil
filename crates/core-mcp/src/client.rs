@@ -69,8 +69,11 @@ impl Upstream {
     }
 
     pub async fn call_tool(&self, name: &str, arguments: Value) -> Result<Value, McpError> {
-        self.request("tools/call", json!({ "name": name, "arguments": arguments }))
-            .await
+        self.request(
+            "tools/call",
+            json!({ "name": name, "arguments": arguments }),
+        )
+        .await
     }
 
     /// One request, with a handshake first and one retry after a 401 or an expired session.
@@ -128,7 +131,11 @@ impl Upstream {
         match self.post(conn, &note, None, *refreshed).await {
             Ok(_) => {}
             Err(Retry::Fail(e)) => return Err(e),
-            Err(_) => return Err(McpError::Protocol("initialized notification refused".into())),
+            Err(_) => {
+                return Err(McpError::Protocol(
+                    "initialized notification refused".into(),
+                ));
+            }
         }
         conn.ready = true;
         Ok(())

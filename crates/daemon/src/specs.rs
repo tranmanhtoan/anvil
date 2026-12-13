@@ -265,6 +265,8 @@ pub(crate) async fn run_wave(
                     engine_id: req.engine_id.clone(),
                     autonomy_tier: req.autonomy_tier,
                     budget_limit_usd: None,
+                    route_prompt: None,
+                    route_has_image: None,
                 }),
             )
             .await;
@@ -305,7 +307,11 @@ pub(crate) async fn run_wave(
                 let res = crate::send_turn(
                     State(state.clone()),
                     AxumPath(session_id.clone()),
-                    Json(SendTurnRequest { prompt }),
+                    Json(SendTurnRequest {
+                        prompt,
+                        has_image: None,
+                        new_wave: None,
+                    }),
                 )
                 .await;
                 let (outcome, error) = match res {

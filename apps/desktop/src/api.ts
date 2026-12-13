@@ -6,6 +6,7 @@ export type SpecWaveState = 'pending' | 'queued' | 'running' | 'verifying' | 'do
 export type EventKind =
   | 'turn_start' | 'text_delta' | 'tool_call' | 'tool_result' | 'turn_complete' | 'handoff'
   | 'rewind' | 'approval_requested' | 'approval_resolved' | 'budget_warning' | 'error'
+  | 'failover' | 'model_switch'
 
 export interface Project { id: string; name: string; root_path: string; default_branch: string; created_at: string }
 

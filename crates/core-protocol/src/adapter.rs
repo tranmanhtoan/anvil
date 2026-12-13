@@ -38,6 +38,9 @@ pub struct AdapterManifest {
     pub schema_version: u32,
     pub id: String,
     pub display_name: String,
+    /// Account vendor (`aws`, `google`, ...); defaults to `id`. Failover never crosses to the same vendor.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub vendor: Option<String>,
     pub transport: TransportKind,
     #[serde(default)]
     pub binary: Option<BinaryConfig>,
@@ -47,9 +50,25 @@ pub struct AdapterManifest {
     pub capabilities: AdapterCapabilities,
     #[serde(default)]
     pub healthcheck: Option<HealthcheckConfig>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub team: Option<TeamConfig>,
+}
+
+/// Optional `[team]` table. Unknown keys are rejected so a typo in a quota pattern list is not silent.
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct TeamConfig {
+    /// Extra regexes that mark an error message as an exhausted quota for this engine.
+    #[serde(default)]
+    pub quota_patterns: Vec<String>,
 }
 
 impl AdapterManifest {
+    /// The account vendor, or the engine id when the manifest names none.
+    pub fn vendor(&self) -> &str {
+        self.vendor.as_deref().unwrap_or(&self.id)
+    }
+
     pub fn from_toml_str(raw: &str) -> Result<Self, ManifestError> {
         let manifest: Self = toml::from_str(raw)?;
         manifest.validate()?;
@@ -112,6 +131,9 @@ pub struct AdapterCapabilities {
     pub supports_steering: bool,
     #[serde(default)]
     pub native_spec_format: Option<String>,
+    /// The engine accepts image input (used by the router and by deputy choice).
+    #[serde(default)]
+    pub multimodal: bool,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -197,5 +219,62 @@ supports_steering = true
         assert_eq!(m.transport, TransportKind::HttpSse);
         assert!(m.capabilities.supports_mcp_injection);
         assert!(m.capabilities.supports_steering);
+    }
+    #[test]
+    fn vendor_defaults_to_id_and_team_table_is_optional() {
+        let raw = "schema_version = 1\nid = \"mock\"\ndisplay_name = \"M\"\ntransport = \"mock\"\n";
+        let m = AdapterManifest::from_toml_str(raw).unwrap();
+        assert_eq!(m.vendor(), "mock");
+        assert!(m.team.is_none());
+        assert!(!m.capabilities.multimodal);
+        let with = format!("{raw}vendor = \"acme\"\n");
+        assert_eq!(
+            AdapterManifest::from_toml_str(&with).unwrap().vendor(),
+            "acme"
+        );
+    }
+    #[test]
+    fn unknown_top_level_key_is_ignored_but_unknown_team_key_is_rejected() {
+        let base =
+            "schema_version = 1\nid = \"mock\"\ndisplay_name = \"M\"\ntransport = \"mock\"\n";
+        assert!(AdapterManifest::from_toml_str(&format!("{base}future_key = 1\n")).is_ok());
+        let ok = format!("{base}[team]\nquota_patterns = [\"out of credits\"]\n");
+        let m = AdapterManifest::from_toml_str(&ok).unwrap();
+        assert_eq!(
+            m.team.unwrap().quota_patterns,
+            vec!["out of credits".to_string()]
+        );
+        let bad = format!("{base}[team]\nquota_pattern = [\"x\"]\n");
+        assert!(AdapterManifest::from_toml_str(&bad).is_err());
+    }
+    #[test]
+    fn every_shipped_manifest_validates_with_expected_vendor() {
+        let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../adapters");
+        let mut seen = 0;
+        for entry in std::fs::read_dir(dir).unwrap() {
+            let path = entry.unwrap().path();
+            if !path.to_string_lossy().ends_with(".adapter.toml") {
+                continue;
+            }
+            let m = AdapterManifest::from_toml_str(&std::fs::read_to_string(&path).unwrap())
+                .unwrap_or_else(|e| panic!("{}: {e}", path.display()));
+            let expected = match m.id.as_str() {
+                "kiro" => "aws",
+                "antigravity" => "google",
+                "codex" => "openai",
+                "claude-code" => "anthropic",
+                "local" => "local",
+                other => other,
+            };
+            assert_eq!(m.vendor(), expected, "{}", m.id);
+            assert_eq!(
+                m.capabilities.multimodal,
+                matches!(m.id.as_str(), "claude-code" | "antigravity"),
+                "{}",
+                m.id
+            );
+            seen += 1;
+        }
+        assert!(seen >= 6);
     }
 }

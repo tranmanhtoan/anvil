@@ -239,7 +239,10 @@ mod mcp_tests {
         let a = super::claude_mcp_args("http://127.0.0.1:7700/mcp/k");
         assert_eq!(a[0], "--mcp-config");
         let cfg: serde_json::Value = serde_json::from_str(&a[1]).unwrap();
-        assert_eq!(cfg["mcpServers"]["anvil"]["url"], "http://127.0.0.1:7700/mcp/k");
+        assert_eq!(
+            cfg["mcpServers"]["anvil"]["url"],
+            "http://127.0.0.1:7700/mcp/k"
+        );
         assert_eq!(a[3], "mcp__anvil");
     }
 }

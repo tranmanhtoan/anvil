@@ -320,6 +320,8 @@ async fn run(cli: Cli, client: &reqwest::Client, base: &str) -> anyhow::Result<(
                         engine_id: engine,
                         autonomy_tier: tier,
                         budget_limit_usd: budget,
+                        route_prompt: None,
+                        route_has_image: None,
                     })
                     .send()
                     .await?
@@ -345,7 +347,11 @@ async fn run(cli: Cli, client: &reqwest::Client, base: &str) -> anyhow::Result<(
             SessionCmd::Send { session_id, prompt } => {
                 let res: SendTurnResponse = client
                     .post(format!("{base}/v1/sessions/{session_id}/turn"))
-                    .json(&SendTurnRequest { prompt })
+                    .json(&SendTurnRequest {
+                        prompt,
+                        has_image: None,
+                        new_wave: None,
+                    })
                     .send()
                     .await?
                     .error_for_status()?

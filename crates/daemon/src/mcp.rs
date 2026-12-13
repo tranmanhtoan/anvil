@@ -129,7 +129,11 @@ impl McpHub {
         if self.servers.read().expect("lock").is_empty() {
             return None;
         }
-        let key = format!("{}{}", uuid::Uuid::new_v4().simple(), uuid::Uuid::new_v4().simple());
+        let key = format!(
+            "{}{}",
+            uuid::Uuid::new_v4().simple(),
+            uuid::Uuid::new_v4().simple()
+        );
         self.turns.lock().expect("lock").insert(
             key.clone(),
             Turn {
@@ -139,7 +143,13 @@ impl McpHub {
             },
         );
         let url = format!("{}/mcp/{key}", self.base_url.read().expect("lock"));
-        let servers = self.servers.read().expect("lock").iter().map(|s| s.name.clone()).collect();
+        let servers = self
+            .servers
+            .read()
+            .expect("lock")
+            .iter()
+            .map(|s| s.name.clone())
+            .collect();
         Some(TurnGuard {
             hub: self.clone(),
             key,
@@ -172,7 +182,10 @@ fn always_allowed(store: &Store) -> BTreeSet<String> {
 }
 
 fn set_always_allowed(store: &Store, set: &BTreeSet<String>) -> Result<(), ApiError> {
-    store.set_setting(ALWAYS_KEY, &serde_json::to_string(set).expect("serializable"))?;
+    store.set_setting(
+        ALWAYS_KEY,
+        &serde_json::to_string(set).expect("serializable"),
+    )?;
     Ok(())
 }
 
@@ -231,7 +244,11 @@ impl Authorizer for BrokerAuth {
             tier: self.tier,
             tool_name: key,
             category: ToolCategory::Mcp,
-            subject: format!("{} ({kind}) {}", call.tool, clip(&call.arguments.to_string(), 600)),
+            subject: format!(
+                "{} ({kind}) {}",
+                call.tool,
+                clip(&call.arguments.to_string(), 600)
+            ),
             cwd: self.cwd.clone(),
             hook_depth: 0,
         };
@@ -467,16 +484,30 @@ mod tests {
     use super::*;
 
     fn call(tool: &str, args: Value) -> ToolDescriptor {
-        ToolDescriptor { server: "atlassian".into(), tool: tool.into(), read_only: None, arguments: args }
+        ToolDescriptor {
+            server: "atlassian".into(),
+            tool: tool.into(),
+            read_only: None,
+            arguments: args,
+        }
     }
 
     #[test]
     fn dispatch_tools_are_allowed_per_operation() {
-        assert_eq!(tool_key(&call("getIssue", json!({ "name": "x" }))), "atlassian/getIssue");
         assert_eq!(
-            tool_key(&call("executeWrite", json!({ "name": "addCommentToJiraIssue" }))),
+            tool_key(&call("getIssue", json!({ "name": "x" }))),
+            "atlassian/getIssue"
+        );
+        assert_eq!(
+            tool_key(&call(
+                "executeWrite",
+                json!({ "name": "addCommentToJiraIssue" })
+            )),
             "atlassian/executeWrite:addCommentToJiraIssue"
         );
-        assert_eq!(tool_key(&call("executeRead", json!({}))), "atlassian/executeRead");
+        assert_eq!(
+            tool_key(&call("executeRead", json!({}))),
+            "atlassian/executeRead"
+        );
     }
 }

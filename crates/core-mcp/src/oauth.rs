@@ -116,7 +116,10 @@ impl TokenSource for Source {
             return Ok(Some(saved.access_token));
         }
         let Some(refresh) = saved.refresh_token.clone() else {
-            return Err(McpError::NeedsLogin(format!("{}: login expired", self.name)));
+            return Err(McpError::NeedsLogin(format!(
+                "{}: login expired",
+                self.name
+            )));
         };
         let res = http()
             .post(&saved.token_endpoint)
@@ -129,7 +132,10 @@ impl TokenSource for Source {
             .send()
             .await?;
         if !res.status().is_success() {
-            return Err(McpError::NeedsLogin(format!("{}: login expired", self.name)));
+            return Err(McpError::NeedsLogin(format!(
+                "{}: login expired",
+                self.name
+            )));
         }
         let t: Value = res.json().await?;
         let updated = apply_token(&saved, &t)?;
@@ -194,7 +200,11 @@ fn well_known(base: &str, kind: &str) -> Option<String> {
 }
 
 /// Starts a login for the server at `server_url`. Nothing is saved until `finish` succeeds.
-pub async fn begin_login(store: &OAuthStore, name: &str, server_url: &str) -> Result<OAuthFlow, McpError> {
+pub async fn begin_login(
+    store: &OAuthStore,
+    name: &str,
+    server_url: &str,
+) -> Result<OAuthFlow, McpError> {
     let c = http();
     let proto = well_known(server_url, "oauth-protected-resource")
         .ok_or_else(|| McpError::Protocol("bad server url".into()))?;
@@ -228,7 +238,10 @@ pub async fn begin_login(store: &OAuthStore, name: &str, server_url: &str) -> Re
     let listener = TcpListener::bind("127.0.0.1:0")
         .await
         .map_err(|e| McpError::Http(e.to_string()))?;
-    let port = listener.local_addr().map_err(|e| McpError::Http(e.to_string()))?.port();
+    let port = listener
+        .local_addr()
+        .map_err(|e| McpError::Http(e.to_string()))?
+        .port();
     let redirect = format!("http://127.0.0.1:{port}/callback");
 
     let reg = c
@@ -243,7 +256,10 @@ pub async fn begin_login(store: &OAuthStore, name: &str, server_url: &str) -> Re
         .send()
         .await?;
     if !reg.status().is_success() {
-        return Err(McpError::Http(format!("client registration refused ({})", reg.status())));
+        return Err(McpError::Http(format!(
+            "client registration refused ({})",
+            reg.status()
+        )));
     }
     let reg: Value = reg.json().await?;
     let client_id = reg["client_id"]
@@ -254,9 +270,12 @@ pub async fn begin_login(store: &OAuthStore, name: &str, server_url: &str) -> Re
     let verifier = random_token();
     let challenge = URL_SAFE_NO_PAD.encode(Sha256::digest(verifier.as_bytes()));
     let state = random_token();
-    let scope = resource_meta["scopes_supported"]
-        .as_array()
-        .map(|a| a.iter().filter_map(Value::as_str).collect::<Vec<_>>().join(" "));
+    let scope = resource_meta["scopes_supported"].as_array().map(|a| {
+        a.iter()
+            .filter_map(Value::as_str)
+            .collect::<Vec<_>>()
+            .join(" ")
+    });
     let mut auth = url::Url::parse(&auth_ep).map_err(|e| McpError::Protocol(e.to_string()))?;
     {
         let mut q = auth.query_pairs_mut();
@@ -305,7 +324,10 @@ impl OAuthFlow {
             .send()
             .await?;
         if !res.status().is_success() {
-            return Err(McpError::Http(format!("token request refused ({})", res.status())));
+            return Err(McpError::Http(format!(
+                "token request refused ({})",
+                res.status()
+            )));
         }
         let t: Value = res.json().await?;
         let base = Saved {
@@ -334,7 +356,9 @@ impl OAuthFlow {
                 continue;
             };
             if u.path() != "/callback" {
-                let _ = sock.write_all(b"HTTP/1.1 404 Not Found\r\ncontent-length: 0\r\n\r\n").await;
+                let _ = sock
+                    .write_all(b"HTTP/1.1 404 Not Found\r\ncontent-length: 0\r\n\r\n")
+                    .await;
                 continue;
             }
             let q: std::collections::HashMap<_, _> = u.query_pairs().into_owned().collect();
