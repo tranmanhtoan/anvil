@@ -9,6 +9,7 @@ pub mod knowledge;
 pub mod pack;
 pub mod preamble;
 pub mod preflight;
+pub mod secrets;
 pub mod session;
 pub mod specs;
 pub mod team;
