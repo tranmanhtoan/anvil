@@ -1,5 +1,5 @@
 use std::path::Path;
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, LazyLock, Mutex};
 
 use anvil_protocol::{
     Approval, ApprovalStatus, AutonomyTier, EventKind, Project, Session, SessionEvent,
@@ -10,6 +10,9 @@ use rusqlite::{Connection, OptionalExtension, params};
 use serde_json::Value;
 use thiserror::Error;
 use uuid::Uuid;
+mod migrations_p2;
+#[cfg(test)]
+mod tests_p2;
 
 #[derive(Debug, Error)]
 pub enum StoreError {
@@ -90,11 +93,14 @@ CREATE TABLE IF NOT EXISTS approvals (
 
 /// Ordered schema migrations; entry `i` moves `PRAGMA user_version` from `i` to `i + 1`.
 /// Append only, never edit a shipped entry.
-const MIGRATIONS: &[&str] = &[
+const BASE_MIGRATIONS: &[&str] = &[
     // 1: key/value settings (UX tier, default engine, ...).
     "CREATE TABLE IF NOT EXISTS settings (key TEXT PRIMARY KEY, value TEXT NOT NULL);",
 ];
 
+/// Phase 1 entries followed by the Phase 2 entries (`migrations_p2.rs`); `user_version` = length.
+static MIGRATIONS: LazyLock<Vec<&'static str>> =
+    LazyLock::new(|| [BASE_MIGRATIONS, migrations_p2::P2.as_slice()].concat());
 fn init_schema(conn: &Connection) -> StoreResult<()> {
     conn.execute_batch(SCHEMA_SQL)?;
     let version: i64 = conn.query_row("PRAGMA user_version", [], |r| r.get(0))?;
@@ -124,6 +130,15 @@ impl Store {
         })
     }
 
+    #[allow(dead_code)] // first used by team.rs (task 1.4)
+    /// Runs `f` with the locked connection; for sibling modules that own their own SQL.
+    pub(crate) fn with_conn<T>(
+        &self,
+        f: impl FnOnce(&mut Connection) -> StoreResult<T>,
+    ) -> StoreResult<T> {
+        let mut conn = self.conn.lock().expect("store lock");
+        f(&mut conn)
+    }
     pub fn open_in_memory() -> StoreResult<Self> {
         let conn = Connection::open_in_memory()?;
         init_schema(&conn)?;
