@@ -196,7 +196,8 @@ pub(crate) async fn ask(
             new_wave: None,
         }),
     )
-    .await?;
+    .await
+    .map_err(|e| e.api)?;
     Ok(Json(AskResponse {
         project,
         session: turn.session.clone(),

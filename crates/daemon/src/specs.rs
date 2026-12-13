@@ -316,7 +316,7 @@ pub(crate) async fn run_wave(
                 .await;
                 let (outcome, error) = match res {
                     Ok(_) => (SpecWaveState::Done, None),
-                    Err(e) => (SpecWaveState::Blocked, Some(e.message().to_string())),
+                    Err(e) => (SpecWaveState::Blocked, Some(e.api.message().to_string())),
                 };
                 row.state = outcome;
                 let saved = state.store.upsert_spec_wave(&row);

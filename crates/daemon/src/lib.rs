@@ -5,14 +5,14 @@ use std::time::Duration;
 
 use anvil_adapters::{
     AcpAdapter, AdapterError, AdapterRegistry, CodexAdapter, EngineAdapter, MockReplayAdapter,
-    NdjsonAdapter, TurnInput,
+    NdjsonAdapter,
 };
 use anvil_broker::{Broker, BrokerError, HookBus, TurnRateLimiter};
 use anvil_protocol::{
     AdaptersResponse, AgUiFrame, ApprovalStatus, ApprovalsResponse, CreateProjectRequest,
-    CreateSessionRequest, EventKind, ForkSessionRequest, ForkSessionResponse, HandoffPacket,
-    HealthResponse, ResolveApprovalRequest, RewindRequest, RewindResponse, SendTurnRequest,
-    SendTurnResponse, SessionStatus, StateSnapshotResponse,
+    CreateSessionRequest, EventKind, ForkSessionRequest, ForkSessionResponse, HealthResponse,
+    ResolveApprovalRequest, RewindRequest, RewindResponse, SendTurnRequest, SendTurnResponse,
+    StateSnapshotResponse,
 };
 use anvil_store::{Store, StoreError};
 use anvil_worktree::{WorktreeError, WorktreeManager};
@@ -22,16 +22,19 @@ use axum::response::sse::{Event as SseEvent, KeepAlive, Sse};
 use axum::response::{IntoResponse, Response};
 use axum::routing::{get, post};
 use axum::{Json, Router};
-use chrono::Utc;
 use futures_util::stream::{self, Stream, StreamExt};
 use serde::Deserialize;
 use serde_json::json;
 use tokio::sync::broadcast;
 use tokio_stream::wrappers::BroadcastStream;
 pub mod auth;
+mod fork;
 pub mod mcp;
 mod specs;
 mod terminal;
+#[cfg(test)]
+mod test_support;
+mod turn;
 mod ux;
 
 #[derive(Clone)]
@@ -188,19 +191,25 @@ impl ApiError {
     }
 }
 
+impl ApiError {
+    pub fn status(&self) -> StatusCode {
+        match self {
+            Self::BadRequest(_) => StatusCode::BAD_REQUEST,
+            Self::NotFound(_) => StatusCode::NOT_FOUND,
+            Self::NotImplemented(_) => StatusCode::NOT_IMPLEMENTED,
+            Self::BudgetExceeded(_) => StatusCode::PAYMENT_REQUIRED,
+            Self::Conflict(_) => StatusCode::CONFLICT,
+            Self::Forbidden(_) => StatusCode::FORBIDDEN,
+            Self::TooManyRequests(_) => StatusCode::TOO_MANY_REQUESTS,
+            Self::Internal(_) => StatusCode::INTERNAL_SERVER_ERROR,
+        }
+    }
+}
+
 impl IntoResponse for ApiError {
     fn into_response(self) -> Response {
-        let (status, msg) = match self {
-            Self::BadRequest(m) => (StatusCode::BAD_REQUEST, m),
-            Self::NotFound(m) => (StatusCode::NOT_FOUND, m),
-            Self::NotImplemented(m) => (StatusCode::NOT_IMPLEMENTED, m),
-            Self::BudgetExceeded(m) => (StatusCode::PAYMENT_REQUIRED, m),
-            Self::Conflict(m) => (StatusCode::CONFLICT, m),
-            Self::Forbidden(m) => (StatusCode::FORBIDDEN, m),
-            Self::TooManyRequests(m) => (StatusCode::TOO_MANY_REQUESTS, m),
-            Self::Internal(m) => (StatusCode::INTERNAL_SERVER_ERROR, m),
-        };
-        (status, Json(json!({ "error": msg }))).into_response()
+        let status = self.status();
+        (status, Json(json!({ "error": self.message() }))).into_response()
     }
 }
 
@@ -488,146 +497,16 @@ async fn send_turn(
     State(state): State<AppState>,
     AxumPath(id): AxumPath<String>,
     Json(req): Json<SendTurnRequest>,
-) -> Result<Json<SendTurnResponse>, ApiError> {
-    let session = state.store.get_session(&id)?;
-    if session.status == SessionStatus::Done {
-        return Err(ApiError::Conflict(
-            "session was applied and its worktree removed; start a new session".into(),
-        ));
-    }
-    state.broker.check_turn(&session.id).map_err(|retry| {
-        ApiError::TooManyRequests(format!(
-            "too many turns in a short time for this session; wait {}s and send again",
-            retry.as_secs() + 1
-        ))
-    })?;
-    if let Some(limit) = session.budget_limit_usd {
-        if session.spent_usd >= limit {
-            return Err(ApiError::BudgetExceeded(format!(
-                "this session reached its spending limit (${:.4} spent, limit ${:.4}). Raise the budget or start a new session",
-                session.spent_usd, limit
-            )));
-        }
-    }
-
-    let adapter = state.resolve_adapter(&session.engine_id)?;
-    let shadow = state
-        .worktrees
-        .open_shadow(&session.worktree_id, PathBuf::from(&session.worktree_path))?;
-
-    state
-        .store
-        .update_session_status(&session.id, SessionStatus::Running)?;
-    state.emit(AgUiFrame::SessionStatusChanged {
-        session_id: session.id.clone(),
-        status: SessionStatus::Running,
-    });
-
-    let mut emitted = Vec::new();
-    let pre_sha = shadow.snapshot("pre-turn")?;
-    let start_ev = state.store.append_event(
-        &session.id,
-        EventKind::TurnStart,
-        json!({ "prompt": req.prompt }),
-        Some(&pre_sha),
-    )?;
-    state.emit(AgUiFrame::SessionEvent {
-        event: start_ev.clone(),
-    });
-    emitted.push(start_ev);
-
-    let mcp_turn = state.mcp.open_turn(
-        &session.id,
-        session.autonomy_tier,
-        PathBuf::from(&session.worktree_path),
-    );
-    let turn_res = adapter
-        .run_turn(TurnInput {
-            session_id: session.id.clone(),
-            worktree_path: PathBuf::from(&session.worktree_path),
-            prompt: req.prompt,
-            autonomy_tier: session.autonomy_tier,
-            mcp_url: mcp_turn.as_ref().map(|t| t.url.clone()),
-            mcp_servers: mcp_turn
-                .as_ref()
-                .map(|t| t.servers.clone())
-                .unwrap_or_default(),
-        })
-        .await;
-    drop(mcp_turn);
-
-    match turn_res {
-        Ok(output) => {
-            for ev in output.events {
-                let stored = state
-                    .store
-                    .append_event(&session.id, ev.kind, ev.payload, None)?;
-                state.emit(AgUiFrame::SessionEvent {
-                    event: stored.clone(),
-                });
-                emitted.push(stored);
-            }
-            let post_sha = shadow.snapshot("post-turn")?;
-            let changed = shadow.changed_files(&pre_sha, Some(&post_sha))?;
-            if output.cost_usd > 0.0 {
-                let _ = state
-                    .store
-                    .add_session_spend(&session.id, output.cost_usd)?;
-            }
-            let done_ev = state.store.append_event(
-                &session.id,
-                EventKind::TurnComplete,
-                json!({
-                    "changed_files": changed,
-                    "cost_usd": output.cost_usd,
-                    "quota": output.quota,
-                    "usage": {
-                        "input_tokens": output.usage.input_tokens,
-                        "output_tokens": output.usage.output_tokens,
-                        "cached_tokens": output.usage.cached_tokens,
-                        "context_tokens": output.usage.context_tokens,
-                        "context_window": output.usage.context_window,
-                    },
-                }),
-                Some(&post_sha),
-            )?;
-            state.emit(AgUiFrame::SessionEvent {
-                event: done_ev.clone(),
-            });
-            emitted.push(done_ev);
-            state
-                .store
-                .update_session_status(&session.id, SessionStatus::Idle)?;
-            state.emit(AgUiFrame::SessionStatusChanged {
-                session_id: session.id.clone(),
-                status: SessionStatus::Idle,
-            });
-            let updated = state.store.get_session(&session.id)?;
-            Ok(Json(SendTurnResponse {
-                session: updated,
-                events: emitted,
-                shadow_sha: Some(post_sha),
-                failover: None,
-            }))
-        }
-        Err(err) => {
-            let err_ev = state.store.append_event(
-                &session.id,
-                EventKind::Error,
-                json!({ "message": err.to_string(), "ts": Utc::now() }),
-                None,
-            )?;
-            state.emit(AgUiFrame::SessionEvent { event: err_ev });
-            state
-                .store
-                .update_session_status(&session.id, SessionStatus::Failed)?;
-            state.emit(AgUiFrame::SessionStatusChanged {
-                session_id: session.id.clone(),
-                status: SessionStatus::Failed,
-            });
-            Err(ApiError::from(err))
-        }
-    }
+) -> Result<Json<SendTurnResponse>, turn::TurnError> {
+    let session = state.store.get_session(&id).map_err(ApiError::from)?;
+    let hop = turn::Hop {
+        origin_session_id: session.id.clone(),
+        has_image: req.has_image.unwrap_or(false),
+        ..Default::default()
+    };
+    turn::execute_turn(&state, session, req.prompt, hop)
+        .await
+        .map(Json)
 }
 
 async fn rewind_session(
@@ -666,69 +545,20 @@ async fn fork_session(
         )));
     }
     let source = state.store.get_session(&id)?;
-    let project = state.store.get_project(&source.project_id)?;
-    let source_shadow = state
-        .worktrees
-        .open_shadow(&source.worktree_id, PathBuf::from(&source.worktree_path))?;
-
-    let from_sha = match req.from_sha {
-        Some(sha) => sha,
-        None => state.store.latest_shadow_sha(&source.id)?.ok_or_else(|| {
-            ApiError::BadRequest("source session has no shadow checkpoint".into())
-        })?,
-    };
-
-    let events = state.store.list_events(&source.id, 0)?;
-    let first_sha = events
-        .iter()
-        .find_map(|e| e.shadow_sha.as_deref())
-        .unwrap_or(&from_sha);
-    let files = source_shadow.changed_files(first_sha, Some(&from_sha))?;
-    let diff_summary = source_shadow.diff(first_sha, Some(&from_sha))?;
-
-    let forked_wt = state.worktrees.fork_from_shadow(
-        Path::new(&project.root_path),
-        &source_shadow,
-        &from_sha,
-    )?;
-
-    let child = state.store.create_session(
-        &project.id,
-        Some(&source.id),
+    let forked = fork::fork_core(
+        &state,
+        &source,
         &req.target_engine_id,
-        &forked_wt.id,
-        &forked_wt.path.to_string_lossy(),
-        source.autonomy_tier,
+        req.from_sha,
+        req.goal,
+        req.dead_ends,
         source.budget_limit_usd,
     )?;
-
-    let handoff = HandoffPacket {
-        source_session_id: source.id.clone(),
-        source_engine_id: source.engine_id.clone(),
-        goal: req.goal,
-        files,
-        diff_summary,
-        invariants: Vec::new(),
-        dead_ends: req.dead_ends,
-        shadow_sha: Some(forked_wt.initial_sha.clone()),
-    };
-
-    let ev = state.store.append_event(
-        &child.id,
-        EventKind::Handoff,
-        serde_json::to_value(&handoff).unwrap_or(json!({})),
-        Some(&forked_wt.initial_sha),
-    )?;
-    state.emit(AgUiFrame::SessionCreated {
-        session: child.clone(),
-    });
-    state.emit(AgUiFrame::SessionEvent { event: ev });
-
     Ok((
         StatusCode::CREATED,
         Json(ForkSessionResponse {
-            session: child,
-            handoff,
+            session: forked.session,
+            handoff: forked.handoff,
         }),
     ))
 }
