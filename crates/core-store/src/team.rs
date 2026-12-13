@@ -296,6 +296,20 @@ impl Store {
         })
     }
 
+    /// The newest statistics rows of one engine as `(task_type, outcome)` pairs, newest first.
+    pub fn recent_stats(&self, engine: &str, limit: u32) -> StoreResult<Vec<(String, String)>> {
+        self.with_conn(|c| {
+            let mut stmt = c.prepare(
+                "SELECT task_type, outcome FROM engine_task_stats
+                 WHERE engine_id = ?1 ORDER BY id DESC LIMIT ?2",
+            )?;
+            let rows = stmt
+                .query_map(params![engine, limit], |r| Ok((r.get(0)?, r.get(1)?)))?
+                .collect::<Result<Vec<_>, _>>()?;
+            Ok(rows)
+        })
+    }
+
     pub fn insert_failover(
         &self,
         from_session_id: &str,

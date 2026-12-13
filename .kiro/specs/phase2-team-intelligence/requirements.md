@@ -25,7 +25,7 @@ Priority order: (1) Team Roster + Failover, (2) Knowledge Audit + Provenance, (3
 ## 1. Team Roster + Quota-Aware Failover (REQ-P2-1.x)
 
 - **REQ-P2-1.1:** THE SYSTEM SHALL let the user assign each engine one role: `lead`, `deputy`, `multimodal`, or `member`, with at most one `lead`, and persist the roster in the local SQLite store.
-- **REQ-P2-1.2:** WHEN a turn finishes (success or failure), THE SYSTEM SHALL record `engine_id`, `task_type`, outcome, latency in ms, and cost in USD, and SHALL expose per engine the tasks done, tasks failed, mean and p95 latency, and total cost over the trailing 7 days.
+- **REQ-P2-1.2:** WHEN a turn finishes (success or failure), except one that fails with a user-attributable error (budget exceeded, unsafe path, sandbox denial, unknown engine), THE SYSTEM SHALL record `engine_id`, `task_type`, outcome, latency in ms, and cost in USD, and SHALL expose per engine the tasks done, tasks failed, mean and p95 latency, and total cost over the trailing 7 days.
 - **REQ-P2-1.3:** THE SYSTEM SHALL maintain a health status per engine: `healthy`, `degraded`, `down`, or `probation`, derived from consecutive failures and quota windows.
 - **REQ-P2-1.4:** WHEN a turn fails with an error classified as quota-exhausted or rate-limited, OR an engine reports a quota window at 100% used, THE SYSTEM SHALL mark the engine `down` until the window's reset time (or a bounded backoff when no reset time is known).
 - **REQ-P2-1.5:** WHEN an engine has 3 consecutive failed turns (default, configurable 2–10), THE SYSTEM SHALL mark it `down` with a backoff cooldown.
@@ -110,7 +110,7 @@ Priority order: (1) Team Roster + Failover, (2) Knowledge Audit + Provenance, (3
 
 1. A fresh `anvil.db` and a Phase 1 `anvil.db` both reach `user_version = 13` after `Store::open`, and the Phase 1 rows are unchanged.
 2. `PUT /v1/team/roster/{engine}` with role `lead` when another engine is already `lead` returns 409 (re-sending `lead` for the current lead returns 200); with an unknown engine returns 404; with an unknown role returns 400.
-3. After 3 consecutive failing mock turns on engine `mock-a`, `GET /v1/team/engines` shows `mock-a` `down` with a `cooldown_until`, and `consecutive_failures = 3`.
+3. After 3 consecutive failing mock turns on engine `mock-a`, `GET /v1/team/engines` shows `mock-a` `down` with a `cooldown_until`, and `consecutive_failures = 3`. A turn that fails with a user-attributable error (for example `fail:budget exceeded`) leaves `tasks_failed` and the health unchanged.
 4. A mock turn whose error text matches a quota pattern marks the engine `down` after the first failure (no 3-strike wait).
 5. With roster `mock-a` (lead), `mock-b` (deputy, different vendor), failover `auto` and the prompt `fail[mock-a]:insufficient_quota`, a quota failure on `mock-a` produces a child session on `mock-b` whose parent is the original session, whose `HandoffPacket.shadow_sha` is the last checkpoint, and whose worktree matches that checkpoint byte for byte; the failed prompt runs once on the child; the response has a `failover` object. The original session stays `failed`.
 6. With `mock-a` and `mock-b` sharing the same `vendor`, the same failure produces no failover and the response is the original error. With no eligible engine, the session status stays `failed` (not `needs_attention`), the response is the original error, and an `error` event with `needs_attention: true` exists.

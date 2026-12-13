@@ -24,7 +24,6 @@ pub(crate) fn init_git_repo(dir: &Path) {
     run(&["commit", "-m", "init"]);
 }
 
-#[allow(dead_code)] // used by the failover tests (task 1.5)
 /// Writes `<id>.adapter.toml` for a mock-transport engine with the given vendor.
 pub(crate) fn write_mock_manifest(dir: &Path, id: &str, vendor: &str) {
     let toml = format!(
@@ -45,10 +44,15 @@ pub(crate) fn make_session(
     engine: &str,
     budget: Option<f64>,
 ) -> Session {
-    let project = state
+    let root = repo.to_string_lossy().to_string();
+    let existing = state
         .store
-        .create_project("p", repo.to_string_lossy(), "main")
-        .unwrap();
+        .list_projects()
+        .unwrap()
+        .into_iter()
+        .find(|p| p.root_path == root);
+    let project =
+        existing.unwrap_or_else(|| state.store.create_project("p", root, "main").unwrap());
     let lease = state.worktrees.allocate(repo, None).unwrap();
     let session = state
         .store

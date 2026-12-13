@@ -2,16 +2,18 @@
 
 use std::path::PathBuf;
 
-use anvil_adapters::TurnInput;
+use anvil_adapters::classify::classify;
+use anvil_adapters::{QuotaWindow, TurnInput, classify_task};
 use anvil_protocol::{
-    AgUiFrame, EventKind, FailoverAttempt, SendTurnResponse, Session, SessionStatus,
+    AgUiFrame, EventKind, FailoverAttempt, FailureClass, SendTurnResponse, Session, SessionStatus,
+    preamble::strip_handoff_preamble,
 };
 use axum::Json;
 use axum::response::{IntoResponse, Response};
 use chrono::Utc;
 use serde_json::json;
 
-use crate::{ApiError, AppState};
+use crate::{ApiError, AppState, team};
 
 /// Where a turn sits in a failover chain. A user turn starts at depth 0 with nothing tried.
 #[derive(Debug, Clone, Default)]
@@ -57,27 +59,86 @@ impl IntoResponse for TurnError {
     }
 }
 
+/// What a finished turn hands back to `execute_turn` besides the response.
+struct RunOk {
+    response: SendTurnResponse,
+    cost_usd: f64,
+    quota: Vec<QuotaWindow>,
+}
+
+/// A failed turn. `class` is set only when the engine itself failed (not for budget, rate-limit
+/// or bookkeeping errors), so only those turns count towards statistics and health.
+struct RunFailure {
+    api: ApiError,
+    class: Option<FailureClass>,
+}
+
+impl<E: Into<ApiError>> From<E> for RunFailure {
+    fn from(e: E) -> Self {
+        Self {
+            api: e.into(),
+            class: None,
+        }
+    }
+}
+
+pub(crate) fn unix_now() -> i64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |d| d.as_secs() as i64)
+}
+
 pub(crate) async fn execute_turn(
     state: &AppState,
     session: Session,
     prompt: String,
     hop: Hop,
 ) -> Result<SendTurnResponse, TurnError> {
-    let _ = &hop;
-    run_turn_once(state, session, prompt)
-        .await
-        .map_err(TurnError::from)
+    let task_type = classify_task(strip_handoff_preamble(&prompt), hop.has_image);
+    let started = std::time::Instant::now();
+    let result = run_turn_once(state, &session, prompt).await;
+    let latency_ms = started.elapsed().as_millis() as i64;
+    match result {
+        Ok(ok) => {
+            team::record_outcome(
+                state,
+                &session,
+                task_type,
+                team::Outcome::Done {
+                    cost_usd: ok.cost_usd,
+                    quota: &ok.quota,
+                },
+                latency_ms,
+                unix_now(),
+            );
+            Ok(ok.response)
+        }
+        Err(fail) => {
+            if let Some(class) = fail.class {
+                team::record_outcome(
+                    state,
+                    &session,
+                    task_type,
+                    team::Outcome::Failed { class },
+                    latency_ms,
+                    unix_now(),
+                );
+            }
+            Err(TurnError::from(fail.api))
+        }
+    }
 }
 
 async fn run_turn_once(
     state: &AppState,
-    session: Session,
+    session: &Session,
     prompt: String,
-) -> Result<SendTurnResponse, ApiError> {
+) -> Result<RunOk, RunFailure> {
     if session.status == SessionStatus::Done {
         return Err(ApiError::Conflict(
             "session was applied and its worktree removed; start a new session".into(),
-        ));
+        )
+        .into());
     }
     state.broker.check_turn(&session.id).map_err(|retry| {
         ApiError::TooManyRequests(format!(
@@ -90,7 +151,8 @@ async fn run_turn_once(
             return Err(ApiError::BudgetExceeded(format!(
                 "this session reached its spending limit (${:.4} spent, limit ${:.4}). Raise the budget or start a new session",
                 session.spent_usd, limit
-            )));
+            ))
+            .into());
         }
     }
 
@@ -187,14 +249,19 @@ async fn run_turn_once(
                 status: SessionStatus::Idle,
             });
             let updated = state.store.get_session(&session.id)?;
-            Ok(SendTurnResponse {
-                session: updated,
-                events: emitted,
-                shadow_sha: Some(post_sha),
-                failover: None,
+            Ok(RunOk {
+                response: SendTurnResponse {
+                    session: updated,
+                    events: emitted,
+                    shadow_sha: Some(post_sha),
+                    failover: None,
+                },
+                cost_usd: output.cost_usd,
+                quota: output.quota,
             })
         }
         Err(err) => {
+            let class = classify(&err, &team::quota_patterns(state, &session.engine_id));
             let err_ev = state.store.append_event(
                 &session.id,
                 EventKind::Error,
@@ -209,7 +276,10 @@ async fn run_turn_once(
                 session_id: session.id.clone(),
                 status: SessionStatus::Failed,
             });
-            Err(ApiError::from(err))
+            Err(RunFailure {
+                api: ApiError::from(err),
+                class: Some(class),
+            })
         }
     }
 }

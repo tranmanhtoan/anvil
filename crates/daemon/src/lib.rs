@@ -31,6 +31,7 @@ pub mod auth;
 mod fork;
 pub mod mcp;
 mod specs;
+mod team;
 mod terminal;
 #[cfg(test)]
 mod test_support;
