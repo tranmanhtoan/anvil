@@ -8,6 +8,7 @@ use clap::{Parser, Subcommand};
 mod approvals;
 mod level1;
 mod spec;
+mod team;
 
 #[derive(Debug, Parser)]
 #[command(name = "anvil", about = "Anvil CLI — Thin Client for anvild")]
@@ -67,6 +68,8 @@ enum Commands {
     Approve { id: String },
     /// Refuse a waiting action
     Deny { id: String },
+    /// Show and set the engine team: roles, health, failover
+    Team(team::TeamArgs),
     /// Manage projects
     Project {
         #[command(subcommand)]
@@ -210,6 +213,7 @@ async fn run(cli: Cli, client: &reqwest::Client, base: &str) -> anyhow::Result<(
         Commands::Rewind => level1::rewind(client, base).await?,
         Commands::Tier { level } => level1::tier(client, base, level).await?,
         Commands::Spec { action } => spec::run(client, base, action).await?,
+        Commands::Team(args) => team::run(client, base, args).await?,
         Commands::Health => {
             let h: HealthResponse = client
                 .get(format!("{base}/v1/health"))
