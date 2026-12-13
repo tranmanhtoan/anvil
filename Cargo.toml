@@ -24,6 +24,18 @@ rust-version = "1.85"
 
 [workspace.dependencies]
 anyhow = "1.0"
+axum-server = { version = "0.7", features = ["tls-rustls-no-provider"] }
+base64 = "0.22"
+ed25519-dalek = { version = "2", features = ["std", "rand_core"] }
+flate2 = { version = "1", default-features = false, features = ["rust_backend"] }
+rand_core = { version = "0.6", features = ["getrandom"] }
+rcgen = { version = "0.13", default-features = false, features = ["ring", "pem"] }
+regex = "1"
+rustls = { version = "0.23", default-features = false, features = ["ring", "std"] }
+sha2 = "0.10"
+sysinfo = { version = "0.33", default-features = false, features = ["system", "disk"] }
+tar = "0.4"
+xxhash-rust = { version = "0.8", features = ["xxh3"] }
 async-trait = "0.1"
 axum = { version = "0.8", features = ["ws", "macros"] }
 chrono = { version = "0.4", features = ["serde"] }
@@ -38,7 +50,7 @@ thiserror = "2.0"
 tokio = { version = "1.44", features = ["full"] }
 tokio-stream = { version = "0.1", features = ["sync"] }
 toml = "0.8"
-tower-http = { version = "0.6", features = ["cors", "trace"] }
+tower-http = { version = "0.6", features = ["cors", "trace", "fs"] }
 tracing = "0.1"
 tracing-subscriber = { version = "0.3", features = ["env-filter", "json"] }
 uuid = { version = "1.16", features = ["v4", "v7", "serde"] }
