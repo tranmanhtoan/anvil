@@ -1,48 +1,11 @@
-use anvil_protocol::{HealthStatus, Session};
+use anvil_protocol::HealthStatus;
 
-use crate::test_support::{init_git_repo, make_session, state_with, write_mock_manifest};
+use crate::ApiError;
+use crate::test_support::{Fixture, make_session};
 use crate::turn::{Hop, execute_turn};
-use crate::{ApiError, AppState};
-
-struct Fixture {
-    state: AppState,
-    repo: tempfile::TempDir,
-    _data: tempfile::TempDir,
-    _extra: tempfile::TempDir,
-}
 
 fn fixture() -> Fixture {
-    let repo = tempfile::tempdir().unwrap();
-    let data = tempfile::tempdir().unwrap();
-    let extra = tempfile::tempdir().unwrap();
-    init_git_repo(repo.path());
-    write_mock_manifest(extra.path(), "mock-a", "vendor-a");
-    write_mock_manifest(extra.path(), "mock-b", "vendor-b");
-    let state = state_with(data.path(), extra.path());
-    Fixture {
-        state,
-        repo,
-        _data: data,
-        _extra: extra,
-    }
-}
-
-impl Fixture {
-    fn session(&self, engine: &str) -> Session {
-        make_session(&self.state, self.repo.path(), engine, None)
-    }
-
-    async fn turn(&self, session: &Session, prompt: &str) -> Result<(), ApiError> {
-        let fresh = self.state.store.get_session(&session.id).unwrap();
-        execute_turn(&self.state, fresh, prompt.into(), Hop::default())
-            .await
-            .map(|_| ())
-            .map_err(|e| e.api)
-    }
-
-    fn health(&self, engine: &str) -> anvil_protocol::EngineHealth {
-        self.state.store.get_health(engine).unwrap()
-    }
+    Fixture::new(&[("mock-a", "vendor-a"), ("mock-b", "vendor-b")])
 }
 
 #[tokio::test]

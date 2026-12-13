@@ -28,6 +28,7 @@ use serde_json::json;
 use tokio::sync::broadcast;
 use tokio_stream::wrappers::BroadcastStream;
 pub mod auth;
+mod failover;
 mod fork;
 pub mod installed;
 pub mod mcp;

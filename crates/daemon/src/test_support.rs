@@ -3,9 +3,10 @@
 use std::path::Path;
 use std::process::Command;
 
-use anvil_protocol::{AutonomyTier, Session};
+use anvil_protocol::{AutonomyTier, EngineHealth, SendTurnResponse, Session};
 
-use crate::AppState;
+use crate::turn::{Hop, TurnError, execute_turn};
+use crate::{ApiError, AppState};
 
 pub(crate) fn init_git_repo(dir: &Path) {
     let run = |args: &[&str]| {
@@ -44,6 +45,16 @@ pub(crate) fn make_session(
     engine: &str,
     budget: Option<f64>,
 ) -> Session {
+    make_session_with_tier(state, repo, engine, budget, AutonomyTier::Low)
+}
+
+pub(crate) fn make_session_with_tier(
+    state: &AppState,
+    repo: &Path,
+    engine: &str,
+    budget: Option<f64>,
+    tier: AutonomyTier,
+) -> Session {
     let root = repo.to_string_lossy().to_string();
     let existing = state
         .store
@@ -62,7 +73,7 @@ pub(crate) fn make_session(
             engine,
             &lease.id,
             &lease.path.to_string_lossy(),
-            AutonomyTier::Low,
+            tier,
             budget,
         )
         .unwrap();
@@ -95,4 +106,57 @@ pub(crate) async fn serve(state: &AppState) -> (String, reqwest::Client, reqwest
     let base = format!("http://{}", listener.local_addr().unwrap());
     tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
     (base, authed, reqwest::Client::new())
+}
+
+/// A git repo, a data dir and mock engines `mock-a` (vendor `vendor-a`), `mock-b`, ... for turns.
+pub(crate) struct Fixture {
+    pub state: AppState,
+    pub repo: tempfile::TempDir,
+    pub _data: tempfile::TempDir,
+    pub _extra: tempfile::TempDir,
+}
+
+impl Fixture {
+    /// `engines` are `(id, vendor)` pairs written as mock-transport manifests.
+    pub(crate) fn new(engines: &[(&str, &str)]) -> Self {
+        let repo = tempfile::tempdir().unwrap();
+        let data = tempfile::tempdir().unwrap();
+        let extra = tempfile::tempdir().unwrap();
+        init_git_repo(repo.path());
+        for (id, vendor) in engines {
+            write_mock_manifest(extra.path(), id, vendor);
+        }
+        let state = state_with(data.path(), extra.path());
+        Self {
+            state,
+            repo,
+            _data: data,
+            _extra: extra,
+        }
+    }
+
+    pub(crate) fn session(&self, engine: &str) -> Session {
+        make_session(&self.state, self.repo.path(), engine, None)
+    }
+
+    /// Runs one turn and returns the full outcome.
+    pub(crate) async fn run(
+        &self,
+        session: &Session,
+        prompt: &str,
+    ) -> Result<SendTurnResponse, TurnError> {
+        let fresh = self.state.store.get_session(&session.id).unwrap();
+        execute_turn(&self.state, fresh, prompt.into(), Hop::default()).await
+    }
+
+    pub(crate) async fn turn(&self, session: &Session, prompt: &str) -> Result<(), ApiError> {
+        self.run(session, prompt)
+            .await
+            .map(|_| ())
+            .map_err(|e| e.api)
+    }
+
+    pub(crate) fn health(&self, engine: &str) -> EngineHealth {
+        self.state.store.get_health(engine).unwrap()
+    }
 }

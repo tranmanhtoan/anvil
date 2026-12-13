@@ -13,11 +13,11 @@ use axum::response::{IntoResponse, Response};
 use chrono::Utc;
 use serde_json::json;
 
+use crate::failover::{self, FailoverOutcome};
 use crate::{ApiError, AppState, team};
 
 /// Where a turn sits in a failover chain. A user turn starts at depth 0 with nothing tried.
 #[derive(Debug, Clone, Default)]
-#[allow(dead_code)] // read by the failover flow (task 1.7)
 pub(crate) struct Hop {
     pub depth: u8,
     pub origin_session_id: String,
@@ -31,7 +31,6 @@ pub(crate) struct Hop {
 #[derive(Debug)]
 pub(crate) struct TurnError {
     pub api: ApiError,
-    #[allow(dead_code)] // set by the failover flow (task 1.7)
     pub failover_attempt: Option<FailoverAttempt>,
 }
 
@@ -96,6 +95,7 @@ pub(crate) async fn execute_turn(
 ) -> Result<SendTurnResponse, TurnError> {
     let task_type = classify_task(strip_handoff_preamble(&prompt), hop.has_image);
     let started = std::time::Instant::now();
+    let original_prompt = prompt.clone();
     let result = run_turn_once(state, &session, prompt).await;
     let latency_ms = started.elapsed().as_millis() as i64;
     match result {
@@ -114,8 +114,9 @@ pub(crate) async fn execute_turn(
             Ok(ok.response)
         }
         Err(fail) => {
+            let mut health = None;
             if let Some(class) = fail.class {
-                team::record_outcome(
+                health = team::record_outcome(
                     state,
                     &session,
                     task_type,
@@ -124,7 +125,20 @@ pub(crate) async fn execute_turn(
                     unix_now(),
                 );
             }
-            Err(TurnError::from(fail.api))
+            let mut failover_attempt = None;
+            if let Some(class) = fail.class {
+                match failover::try_failover(state, &session, &original_prompt, &hop, class, health)
+                    .await
+                {
+                    FailoverOutcome::Done(response) => return Ok(*response),
+                    FailoverOutcome::Failed(attempt) => failover_attempt = Some(attempt),
+                    FailoverOutcome::Skipped => {}
+                }
+            }
+            Err(TurnError {
+                api: fail.api,
+                failover_attempt,
+            })
         }
     }
 }
