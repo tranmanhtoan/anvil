@@ -12,6 +12,7 @@
 - **Overall 100x Roadmap Progress:** **~8–10%**
 - **Verified Test Baseline:** `cargo test --workspace` → **115/115 passed, 0 failed, 0 warnings, `cargo clippy --workspace --all-targets` clean** (macOS, Rust 1.100.1)
 
+- **Phase 2 (Team Intelligence), spec `.kiro/specs/phase2-team-intelligence/`:** Wave 0 (foundation) and Wave 1 (team roster + quota-aware failover, `anvil team`) are implemented and ticked in `tasks.md`; scoped crate tests and clippy pass, the full workspace build, `pnpm e2e` and the test-count baseline are left for the final convergence step. TLS spike passed with the `ring` provider (`cargo tree -i aws-lc-rs` is empty).
 ---
 
 ## Milestone Status
