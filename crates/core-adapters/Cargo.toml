@@ -12,6 +12,7 @@ anvil-protocol = { path = "../core-protocol" }
 anvil-sandbox = { path = "../core-sandbox" }
 async-trait.workspace = true
 futures-util.workspace = true
+regex.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 thiserror.workspace = true

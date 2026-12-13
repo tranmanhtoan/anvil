@@ -80,6 +80,7 @@ dependencies = [
  "anvil-store",
  "async-trait",
  "futures-util",
+ "regex",
  "serde",
  "serde_json",
  "tempfile",

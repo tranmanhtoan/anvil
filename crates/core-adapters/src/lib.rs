@@ -10,11 +10,13 @@ mod mock_ext;
 pub mod ndjson;
 pub mod probe;
 mod rpc;
+pub mod task_type;
 
 pub use acp::AcpAdapter;
 pub use codex::CodexAdapter;
 pub use health::check_all as check_health;
 pub use ndjson::NdjsonAdapter;
+pub use task_type::classify_task;
 
 use async_trait::async_trait;
 use serde_json::{Value, json};
