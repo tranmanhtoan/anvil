@@ -1,11 +1,20 @@
 //! Team roster, engine health and failover: bookkeeping after each turn.
 
 use anvil_adapters::{QuotaWindow, classify::compile_quota_patterns, classify::quota_reset_at};
-use anvil_broker::team::{HealthPolicy, effective, mark_down_until, on_failure, on_success};
-use anvil_protocol::{FailureClass, HealthStatus, Session, TaskType};
+use anvil_broker::team::{HealthPolicy, effective, mark_down_until, on_failure, on_success, reset};
+use anvil_protocol::{
+    AdapterManifest, EngineView, FailoverRecord, FailureClass, HealthStatus, HealthView,
+    PutRosterRequest, RosterEntry, Session, TaskType, TeamRole, TeamSettings, TeamSettingsPatch,
+};
+use axum::Json;
+use axum::body::Bytes;
+use axum::extract::{Path as AxumPath, Query, State};
+use axum::http::StatusCode;
 use regex::Regex;
+use serde::Deserialize;
 
-use crate::AppState;
+use crate::turn::unix_now;
+use crate::{ApiError, AppState};
 
 /// How a turn ended, as far as statistics and health are concerned.
 pub(crate) enum Outcome<'a> {
@@ -109,5 +118,129 @@ pub(crate) fn record_outcome(
     }
 }
 
+const WEEK_S: i64 = 7 * 86_400;
+
+fn engine_view(
+    state: &AppState,
+    manifest: &AdapterManifest,
+    now: i64,
+) -> Result<EngineView, ApiError> {
+    let roster = state
+        .store
+        .list_roster()?
+        .into_iter()
+        .find(|r| r.engine_id == manifest.id);
+    let health = state.store.get_health(&manifest.id)?;
+    Ok(EngineView {
+        engine_id: manifest.id.clone(),
+        display_name: manifest.display_name.clone(),
+        vendor: manifest.vendor().to_string(),
+        installed: state.installed_cache.is_installed(&manifest.id),
+        role: roster.as_ref().map(|r| r.role),
+        enabled: roster.as_ref().is_none_or(|r| r.enabled),
+        priority: roster.as_ref().map_or(100, |r| r.priority),
+        health: HealthView {
+            status: effective(&health, now),
+            consecutive_failures: health.consecutive_failures,
+            cooldown_until: health.cooldown_until,
+            last_error_class: health.last_error_class.map(|c| c.as_str().to_string()),
+        },
+        stats7d: state.store.engine_stats(&manifest.id, now - WEEK_S)?,
+    })
+}
+
+fn known_engine(state: &AppState, engine: &str) -> Result<AdapterManifest, ApiError> {
+    state
+        .adapters
+        .get(engine)
+        .cloned()
+        .ok_or_else(|| ApiError::NotFound(format!("unknown engine '{engine}'")))
+}
+
+pub(crate) async fn list_engines(
+    State(state): State<AppState>,
+) -> Result<Json<Vec<EngineView>>, ApiError> {
+    let now = unix_now();
+    let mut views = Vec::new();
+    for manifest in state.adapters.list() {
+        views.push(engine_view(&state, &manifest, now)?);
+    }
+    views.sort_by(|a, b| a.engine_id.cmp(&b.engine_id));
+    Ok(Json(views))
+}
+
+pub(crate) async fn put_roster(
+    State(state): State<AppState>,
+    AxumPath(engine): AxumPath<String>,
+    Json(req): Json<PutRosterRequest>,
+) -> Result<Json<RosterEntry>, ApiError> {
+    known_engine(&state, &engine)?;
+    let role = TeamRole::parse(&req.role).ok_or_else(|| {
+        ApiError::BadRequest(format!(
+            "unknown role '{}'; use lead, deputy, multimodal or member",
+            req.role
+        ))
+    })?;
+    let entry = state
+        .store
+        .put_roster(&engine, role, req.enabled, req.priority, unix_now())?;
+    Ok(Json(entry))
+}
+
+pub(crate) async fn delete_roster(
+    State(state): State<AppState>,
+    AxumPath(engine): AxumPath<String>,
+) -> Result<StatusCode, ApiError> {
+    state.store.remove_roster(&engine)?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+pub(crate) async fn reset_health(
+    State(state): State<AppState>,
+    AxumPath(engine): AxumPath<String>,
+) -> Result<Json<EngineView>, ApiError> {
+    let manifest = known_engine(&state, &engine)?;
+    let now = unix_now();
+    state.store.update_health(&engine, now, |_| reset())?;
+    Ok(Json(engine_view(&state, &manifest, now)?))
+}
+
+#[derive(Deserialize)]
+pub(crate) struct FailoversQuery {
+    limit: Option<u32>,
+}
+
+pub(crate) async fn list_failovers(
+    State(state): State<AppState>,
+    Query(q): Query<FailoversQuery>,
+) -> Result<Json<Vec<FailoverRecord>>, ApiError> {
+    let limit = q.limit.unwrap_or(50);
+    if !(1..=200).contains(&limit) {
+        return Err(ApiError::BadRequest(
+            "limit must be between 1 and 200".into(),
+        ));
+    }
+    Ok(Json(state.store.list_failovers(limit)?))
+}
+
+pub(crate) async fn get_settings(
+    State(state): State<AppState>,
+) -> Result<Json<TeamSettings>, ApiError> {
+    Ok(Json(state.store.team_settings()?))
+}
+
+/// A merge: absent keys keep their stored value, unknown keys are a 400, the reply is the full
+/// merged object.
+pub(crate) async fn put_settings(
+    State(state): State<AppState>,
+    body: Bytes,
+) -> Result<Json<TeamSettings>, ApiError> {
+    let patch: TeamSettingsPatch = serde_json::from_slice(&body)
+        .map_err(|e| ApiError::BadRequest(format!("invalid settings: {e}")))?;
+    Ok(Json(state.store.update_team_settings(&patch)?))
+}
+
+#[cfg(test)]
+mod route_tests;
 #[cfg(test)]
 mod tests;

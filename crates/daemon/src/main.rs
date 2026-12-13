@@ -60,6 +60,7 @@ async fn run() -> anyhow::Result<()> {
     state.cors_origins = std::sync::Arc::new(origins);
     state.mcp.set_base_url(format!("http://{}", args.bind));
     let adapters_count = state.adapters.len();
+    state.spawn_background();
     let app = build_router(state);
 
     let listener = tokio::net::TcpListener::bind(args.bind).await?;

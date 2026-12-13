@@ -77,3 +77,22 @@ pub(crate) fn make_session(
         .unwrap();
     session
 }
+
+/// Serves the router on a loopback port; returns the base URL and the bearer-authenticated and
+/// anonymous clients.
+pub(crate) async fn serve(state: &AppState) -> (String, reqwest::Client, reqwest::Client) {
+    let mut headers = reqwest::header::HeaderMap::new();
+    headers.insert(
+        reqwest::header::AUTHORIZATION,
+        format!("Bearer {}", state.token).parse().unwrap(),
+    );
+    let authed = reqwest::Client::builder()
+        .default_headers(headers)
+        .build()
+        .unwrap();
+    let app = crate::build_router(state.clone());
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let base = format!("http://{}", listener.local_addr().unwrap());
+    tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
+    (base, authed, reqwest::Client::new())
+}

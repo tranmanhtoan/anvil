@@ -29,6 +29,7 @@ use tokio::sync::broadcast;
 use tokio_stream::wrappers::BroadcastStream;
 pub mod auth;
 mod fork;
+pub mod installed;
 pub mod mcp;
 mod specs;
 mod team;
@@ -55,6 +56,8 @@ pub struct AppState {
     pub terminal_shell: Option<String>,
     /// MCP servers, their sign-in and the per-turn gateway endpoint.
     pub mcp: Arc<mcp::McpHub>,
+    /// Engines whose binary was found; refreshed in the background (see `installed`).
+    pub installed_cache: installed::InstalledCache,
 }
 
 impl AppState {
@@ -86,6 +89,7 @@ impl AppState {
             broker,
             spec_runs: Arc::default(),
             mcp: Arc::new(mcp::McpHub::new(data_dir)),
+            installed_cache: installed::InstalledCache::default(),
             terminal_shell: std::env::var("ANVIL_TERMINAL_SHELL")
                 .ok()
                 .filter(|s| !s.is_empty()),
@@ -253,6 +257,20 @@ pub fn build_router(state: AppState) -> Router {
         .route("/v1/specs/{id}/run-wave", post(specs::run_wave))
         .route("/v1/ask", post(ux::ask))
         .route("/v1/current", get(ux::current))
+        .route("/v1/team/engines", get(team::list_engines))
+        .route(
+            "/v1/team/roster/{engine}",
+            axum::routing::put(team::put_roster).delete(team::delete_roster),
+        )
+        .route(
+            "/v1/team/engines/{engine}/reset-health",
+            post(team::reset_health),
+        )
+        .route("/v1/team/failovers", get(team::list_failovers))
+        .route(
+            "/v1/team/settings",
+            get(team::get_settings).put(team::put_settings),
+        )
         .route("/v1/mcp", get(mcp::overview))
         .route("/v1/mcp/servers", post(mcp::add_server))
         .route(
