@@ -4,6 +4,7 @@ pub mod broker;
 pub mod hooks;
 pub mod ratelimit;
 pub mod secrets;
+pub mod team;
 
 pub use autonomy::{PolicyDecision, ToolCategory, evaluate};
 pub use broker::{Broker, BrokerError, ToolRequest, Verdict};

@@ -85,6 +85,42 @@ impl FailureClass {
     }
 }
 
+impl FailureClass {
+    pub fn parse(s: &str) -> Option<Self> {
+        match s {
+            "quota" => Some(Self::Quota),
+            "rate_limited" => Some(Self::RateLimited),
+            "auth_required" => Some(Self::AuthRequired),
+            "transient" => Some(Self::Transient),
+            "user_error" => Some(Self::UserError),
+            _ => None,
+        }
+    }
+}
+
+/// Stored health of one engine (one `engine_health` row). `status` is never `Probation`; that
+/// value is derived from an expired `Down` row by the broker's `effective`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct EngineHealth {
+    pub status: HealthStatus,
+    pub consecutive_failures: u32,
+    pub cooldown_until: Option<i64>,
+    pub down_count: u32,
+    pub last_error_class: Option<FailureClass>,
+}
+
+impl Default for EngineHealth {
+    fn default() -> Self {
+        Self {
+            status: HealthStatus::Healthy,
+            consecutive_failures: 0,
+            cooldown_until: None,
+            down_count: 0,
+            last_error_class: None,
+        }
+    }
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum TaskType {
