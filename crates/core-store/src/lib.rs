@@ -11,6 +11,7 @@ use serde_json::Value;
 use thiserror::Error;
 use uuid::Uuid;
 mod migrations_p2;
+mod team;
 #[cfg(test)]
 mod tests_p2;
 
@@ -24,6 +25,10 @@ pub enum StoreError {
     NotFound(String),
     #[error("invalid enum value in database: {0}")]
     InvalidEnum(String),
+    #[error("conflict: {0}")]
+    Conflict(String),
+    #[error("invalid value: {0}")]
+    Invalid(String),
 }
 
 pub type StoreResult<T> = Result<T, StoreError>;
@@ -130,7 +135,6 @@ impl Store {
         })
     }
 
-    #[allow(dead_code)] // first used by team.rs (task 1.4)
     /// Runs `f` with the locked connection; for sibling modules that own their own SQL.
     pub(crate) fn with_conn<T>(
         &self,
