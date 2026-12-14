@@ -6,6 +6,7 @@ use anvil_protocol::{
 use clap::{Parser, Subcommand};
 
 mod approvals;
+mod device;
 mod knowledge;
 mod level1;
 mod spec;
@@ -71,6 +72,8 @@ enum Commands {
     Deny { id: String },
     /// Show and set the engine team: roles, health, failover
     Team(team::TeamArgs),
+    /// Show this machine's model tier and set the local-model fallback chain
+    Device(device::DeviceArgs),
     /// Index the project's knowledge and read its audit report
     Knowledge(knowledge::KnowledgeArgs),
     /// Manage projects
@@ -217,6 +220,7 @@ async fn run(cli: Cli, client: &reqwest::Client, base: &str) -> anyhow::Result<(
         Commands::Tier { level } => level1::tier(client, base, level).await?,
         Commands::Spec { action } => spec::run(client, base, action).await?,
         Commands::Team(args) => team::run(client, base, args).await?,
+        Commands::Device(args) => device::run(client, base, args).await?,
         Commands::Knowledge(args) => knowledge::run(client, base, args).await?,
         Commands::Health => {
             let h: HealthResponse = client
