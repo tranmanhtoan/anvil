@@ -168,6 +168,7 @@ async fn serve(m: Arc<Mock>, wire: WireKind, body: Value) -> Response {
 struct Rig {
     mock: Arc<Mock>,
     adapter: Arc<LocalAdapter>,
+    cfg: LocalConfig,
     broker: Arc<Broker>,
     store: Store,
     session_id: String,
@@ -248,7 +249,8 @@ async fn rig_with_window(wire: WireKind, script: Vec<Step>, context_tokens: usiz
     .unwrap();
     Rig {
         mock,
-        adapter: Arc::new(LocalAdapter::new(broker.clone(), cfg)),
+        adapter: Arc::new(LocalAdapter::new(broker.clone(), cfg.clone())),
+        cfg,
         broker,
         store,
         session_id: session.id,
@@ -707,4 +709,37 @@ async fn hashline_edit_restores_indentation_the_model_dropped_and_says_so() {
             && text.contains("4 space(s)"),
         "{text}"
     );
+}
+
+#[tokio::test]
+async fn prefix_bytes_are_identical_across_a_model_switch() {
+    let script = vec![
+        Step::call("finish_task", json!({"summary":"one"})),
+        Step::call("finish_task", json!({"summary":"two"})),
+        Step::call("finish_task", json!({"summary":"three"})),
+    ];
+    let r = rig(WireKind::Ollama, script).await;
+    r.run(AutonomyTier::Medium).await;
+    r.run(AutonomyTier::Medium).await;
+    // Turn 3 runs on a different model, as after a device downgrade.
+    let switched = LocalAdapter::new(
+        r.broker.clone(),
+        LocalConfig {
+            model: Some("smaller-model".into()),
+            ..r.cfg.clone()
+        },
+    );
+    switched
+        .run_turn(r.input(AutonomyTier::Medium))
+        .await
+        .unwrap();
+    let reqs = r.requests();
+    assert_eq!(reqs.len(), 3);
+    assert_eq!(reqs[0]["model"], "test-model");
+    assert_eq!(reqs[2]["model"], "smaller-model");
+    assert_eq!(
+        reqs[0]["messages"][0], reqs[2]["messages"][0],
+        "system prompt"
+    );
+    assert_eq!(reqs[0]["tools"], reqs[2]["tools"], "tool schemas");
 }

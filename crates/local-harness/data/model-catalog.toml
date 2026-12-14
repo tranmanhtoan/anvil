@@ -1,0 +1,26 @@
+# Example models per device tier. These rows are data, not a quality claim: edit or replace them
+# with `<data_dir>/model-catalog.toml`. `tier` is the smallest device tier that should run it.
+
+[[model]]
+tier = "lite"
+model = "qwen2.5-coder:3b"
+approx_gb = 2.0
+notes = "Small and quick; fine for simple edits."
+
+[[model]]
+tier = "standard"
+model = "qwen2.5-coder:7b"
+approx_gb = 4.7
+notes = "Everyday coding on 16 GB machines."
+
+[[model]]
+tier = "pro"
+model = "qwen2.5-coder:14b"
+approx_gb = 9.0
+notes = "Stronger reasoning when memory allows."
+
+[[model]]
+tier = "max"
+model = "qwen2.5-coder:32b"
+approx_gb = 20.0
+notes = "Largest local option in this list."
