@@ -1,7 +1,9 @@
 //! Brain Packs: signed, hash-listed bundles of steering files, specs, skills, a human-authored
 //! knowledge index and adapter templates. See design section 7.
+pub mod archive;
 pub mod manifest;
 
+pub use archive::{Limits, PackArchive, read_archive, write_archive};
 pub use manifest::{PackFile, PackManifest, PackSkillEntry, check_rel_path};
 
 /// Why a pack was refused. The daemon maps each variant to one HTTP status.
