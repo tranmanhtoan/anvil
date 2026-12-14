@@ -150,6 +150,7 @@ pub(crate) const ROUTES: &[(&str, RouteClass)] = &[
     ("/v1/packs/{name}/{version}", AdminOnly),
     ("/v1/packs/{name}/{version}/knowledge/search", AdminOnly),
     ("/v1/packs/{name}/{version}/skills/{skill}", AdminOnly),
+    ("/v1/packs/{name}/{version}/apply", AdminOnly),
     ("/v1/fleet/instances", AdminOnly),
     ("/v1/fleet/instances/{id}", AdminOnly),
     ("/v1/fleet/instances/{id}/status", AdminOnly),

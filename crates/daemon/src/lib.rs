@@ -40,6 +40,7 @@ pub mod mcp;
 pub mod net;
 mod packs;
 mod packs_export;
+mod packs_repo;
 mod packs_skills;
 mod resources;
 mod specs;
@@ -413,6 +414,7 @@ pub fn build_router(state: AppState) -> Router {
             "/v1/packs/{name}/{version}/knowledge/search",
             get(packs::knowledge_search),
         )
+        .route("/v1/packs/{name}/{version}/apply", post(packs_repo::apply))
         .route(
             "/v1/packs/{name}/{version}/skills/{skill}",
             axum::routing::put(packs_skills::toggle),

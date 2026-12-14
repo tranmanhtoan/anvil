@@ -29,6 +29,7 @@ impl From<PackError> for ApiError {
             e @ PackError::Untrusted(_) => Self::Forbidden(e.to_string()),
             e @ PackError::TooLarge => Self::TooLarge(e.to_string()),
             PackError::Conflict(m) => Self::Conflict(m),
+            e @ PackError::Differs(_) => Self::Conflict(e.to_string()),
             PackError::NotFound(m) => Self::NotFound(m),
             PackError::Internal(m) => Self::Internal(m),
         }

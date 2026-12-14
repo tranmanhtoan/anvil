@@ -1,5 +1,6 @@
 //! Brain Packs: signed, hash-listed bundles of steering files, specs, skills, a human-authored
 //! knowledge index and adapter templates. See design section 7.
+pub mod apply;
 pub mod archive;
 pub mod export;
 pub mod install;
@@ -37,6 +38,9 @@ pub enum PackError {
     /// 409
     #[error("{0}")]
     Conflict(String),
+    /// 409 with the list of destinations that differ.
+    #[error("files differ")]
+    Differs(Vec<String>),
     /// 404
     #[error("{0}")]
     NotFound(String),
