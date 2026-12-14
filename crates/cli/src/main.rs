@@ -7,6 +7,7 @@ use clap::{Parser, Subcommand};
 
 mod approvals;
 mod device;
+mod fleet;
 mod knowledge;
 mod level1;
 mod spec;
@@ -76,6 +77,10 @@ enum Commands {
     Device(device::DeviceArgs),
     /// Index the project's knowledge and read its audit report
     Knowledge(knowledge::KnowledgeArgs),
+    /// Register remote anvild instances and check on them
+    Fleet(fleet::FleetArgs),
+    /// Create, list and revoke API tokens (for example a read-only token for a phone)
+    Token(fleet::TokenArgs),
     /// Manage projects
     Project {
         #[command(subcommand)]
@@ -222,6 +227,10 @@ async fn run(cli: Cli, client: &reqwest::Client, base: &str) -> anyhow::Result<(
         Commands::Team(args) => team::run(client, base, args).await?,
         Commands::Device(args) => device::run(client, base, args).await?,
         Commands::Knowledge(args) => knowledge::run(client, base, args).await?,
+        Commands::Fleet(args) => {
+            fleet::run_fleet(client, base, args, &mut std::io::stdin().lock()).await?
+        }
+        Commands::Token(args) => fleet::run_token(client, base, args).await?,
         Commands::Health => {
             let h: HealthResponse = client
                 .get(format!("{base}/v1/health"))
