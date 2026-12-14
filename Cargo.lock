@@ -125,15 +125,22 @@ dependencies = [
 name = "anvil-context"
 version = "0.1.0"
 dependencies = [
+ "anvil-protocol",
  "ignore",
+ "regex",
+ "serde",
+ "sha2",
  "tempfile",
  "thiserror 2.0.21",
+ "toml",
+ "tracing",
  "tree-sitter",
  "tree-sitter-go",
  "tree-sitter-javascript",
  "tree-sitter-python",
  "tree-sitter-rust",
  "tree-sitter-typescript",
+ "xxhash-rust",
 ]
 
 [[package]]
@@ -142,6 +149,7 @@ version = "0.1.0"
 dependencies = [
  "anvil-adapters",
  "anvil-broker",
+ "anvil-context",
  "anvil-local-harness",
  "anvil-mcp",
  "anvil-protocol",
