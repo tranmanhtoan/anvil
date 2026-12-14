@@ -1,8 +1,8 @@
 //! `anvil team`: the engine roster, health, failover history and failover settings.
 
 use anvil_protocol::{
-    EngineView, FailoverMode, FailoverRecord, PutRosterRequest, RosterEntry, TeamSettings,
-    TeamSettingsPatch,
+    EngineView, FailoverMode, FailoverRecord, PutRosterRequest, RosterEntry, RouteSuggestRequest,
+    RouteSuggestResponse, TeamSettings, TeamSettingsPatch,
 };
 use anyhow::{anyhow, bail};
 use clap::{Args, Subcommand};
@@ -61,6 +61,19 @@ pub enum TeamCmd {
     },
     /// Clear an engine's failure history and mark it healthy
     Reset { engine: String },
+    /// Rank the engines for a task, best first, with the reasons
+    Route {
+        prompt: String,
+        /// The task includes an image (only multimodal engines rank)
+        #[arg(long)]
+        image: bool,
+    },
+    /// Manage the per-engine history the router learns from
+    Stats {
+        /// Delete all engine task statistics (the roster and health stay)
+        #[arg(long, required = true)]
+        reset: bool,
+    },
 }
 
 fn age(seconds: i64) -> String {
@@ -120,6 +133,24 @@ pub fn format_failovers(rows: &[FailoverRecord]) -> String {
     out
 }
 
+pub fn format_route(r: &RouteSuggestResponse) -> String {
+    let mut out = format!("task type: {}\n", r.task_type.as_str());
+    if r.ranked.is_empty() {
+        out.push_str("No eligible engine.\n");
+    }
+    for (i, e) in r.ranked.iter().enumerate() {
+        out.push_str(&format!(
+            "{}. {}  score {:.2}\n",
+            i + 1,
+            e.engine_id,
+            e.score
+        ));
+        for reason in &e.reasons {
+            out.push_str(&format!("     {reason}\n"));
+        }
+    }
+    out
+}
 pub fn format_settings(s: &TeamSettings) -> String {
     let mode = if s.failover_mode == FailoverMode::Auto {
         "auto"
@@ -240,6 +271,30 @@ pub async fn run(client: &reqwest::Client, base: &str, args: TeamArgs) -> anyhow
                 return print_json(&settings);
             }
             print!("{}", format_settings(&settings));
+        }
+        TeamCmd::Route { prompt, image } => {
+            let res: RouteSuggestResponse =
+                send_json(client.post(format!("{base}/v1/route/suggest")).json(
+                    &RouteSuggestRequest {
+                        prompt,
+                        has_image: image,
+                    },
+                ))
+                .await?;
+            if json {
+                return print_json(&res);
+            }
+            print!("{}", format_route(&res));
+        }
+        TeamCmd::Stats { reset: _ } => {
+            let res = client
+                .delete(format!("{base}/v1/team/stats"))
+                .send()
+                .await?;
+            if !res.status().is_success() {
+                bail!("anvild returned {}", res.status());
+            }
+            println!("Engine statistics cleared.");
         }
         TeamCmd::Reset { engine } => {
             let view: EngineView =

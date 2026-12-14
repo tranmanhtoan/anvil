@@ -2,7 +2,7 @@ import { renderToStaticMarkup } from 'react-dom/server'
 import { describe, expect, it } from 'vitest'
 import type { AuditReport, EngineView } from '../api'
 import { KnowledgeReport, REPORT_ROWS } from './Knowledge'
-import { TeamTable } from './Team'
+import { RouteRanking, TeamTable } from './Team'
 
 const report: AuditReport = {
   run_id: 'r1',
@@ -62,5 +62,20 @@ describe('TeamTable', () => {
     )
     for (const s of ['healthy', 'degraded', 'down', 'probation']) expect(html).toContain(`>${s}</span>`)
     expect(html).toContain('9 / 1')
+  })
+})
+
+describe('RouteRanking', () => {
+  it('renders every engine with its reasons', () => {
+    const html = renderToStaticMarkup(
+      <RouteRanking result={{ task_type: 'test', ranked: [{ engine_id: 'b', score: 0.812, reasons: ['success 0.83 (9/10 test tasks)', 'health probation x0.5'] }] }} />,
+    )
+    expect(html).toContain('1. b')
+    expect(html).toContain('0.81')
+    expect(html).toContain('success 0.83 (9/10 test tasks)')
+    expect(html).toContain('health probation x0.5')
+  })
+  it('says so when nothing is eligible', () => {
+    expect(renderToStaticMarkup(<RouteRanking result={{ task_type: 'other', ranked: [] }} />)).toContain('No eligible engine')
   })
 })

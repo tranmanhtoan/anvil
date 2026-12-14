@@ -145,6 +145,8 @@ export interface EngineView {
   stats7d: { done: number; failed: number; mean_latency_ms: number; p95_latency_ms: number; cost_usd: number }
 }
 export interface FailoverRecord { id: number; from_session_id: string; to_session_id: string; from_engine: string; to_engine: string; reason: string; created_at: number }
+export interface RankedEngine { engine_id: string; score: number; reasons: string[] }
+export interface RouteSuggestion { task_type: string; ranked: RankedEngine[] }
 export interface DeviceView {
   snapshot: {
     ram_total_mb: number | null
@@ -333,6 +335,7 @@ export const api = {
     call<SearchHit[]>(`/v1/projects/${projectId}/knowledge/search?q=${encodeURIComponent(q)}`),
   teamEngines: () => call<EngineView[]>('/v1/team/engines'),
   teamFailovers: () => call<FailoverRecord[]>('/v1/team/failovers?limit=20'),
+  routeSuggest: (prompt: string, has_image = false) => call<RouteSuggestion>('/v1/route/suggest', { body: { prompt, has_image } }),
   device: () => call<DeviceView>('/v1/device'),
   fleetInstances: () => call<{ instances: FleetInstance[] }>('/v1/fleet/instances').then((r) => r.instances),
   fleetAdd: (req: NewFleetInstance) => call<{ id: string; name: string; base_url: string }>('/v1/fleet/instances', { body: req }),

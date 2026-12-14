@@ -306,3 +306,44 @@ async fn team_set_then_list_and_settings_round_trip_against_a_daemon() {
     .await;
     assert!(gone.is_err());
 }
+
+#[test]
+fn route_and_stats_parse() {
+    assert!(matches!(
+        parse(&["route", "write tests", "--image"]).unwrap(),
+        TeamCmd::Route { image: true, .. }
+    ));
+    assert!(matches!(
+        parse(&["route", "fix it"]).unwrap(),
+        TeamCmd::Route { image: false, .. }
+    ));
+    assert!(matches!(
+        parse(&["stats", "--reset"]).unwrap(),
+        TeamCmd::Stats { reset: true }
+    ));
+    assert!(parse(&["stats"]).is_err());
+}
+
+#[test]
+fn route_output_golden() {
+    let r = anvil_protocol::RouteSuggestResponse {
+        task_type: anvil_protocol::TaskType::Test,
+        ranked: vec![anvil_protocol::RankedEngine {
+            engine_id: "b".into(),
+            score: 0.8123,
+            reasons: vec!["success 0.83 (9/10 test tasks)".into()],
+        }],
+    };
+    assert_eq!(
+        format_route(&r),
+        "task type: test\n1. b  score 0.81\n     success 0.83 (9/10 test tasks)\n"
+    );
+    let empty = anvil_protocol::RouteSuggestResponse {
+        task_type: anvil_protocol::TaskType::Other,
+        ranked: vec![],
+    };
+    assert_eq!(
+        format_route(&empty),
+        "task type: other\nNo eligible engine.\n"
+    );
+}

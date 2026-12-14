@@ -131,13 +131,13 @@
 
 ## Wave 6 — Capability Router (priority 6) [depends_on: 1.5, 1.6, 0.6]
 
-- [ ] `6.1` Implement `core-adapters/src/router.rs`: `rank(task, &[RouteInput], now)` with priors, Beta smoothing, speed and thrift terms, probation penalty, eligibility (incl. `capabilities.multimodal`), and the fixed `reasons` format of design section 8
+- [x] `6.1` Implement `core-adapters/src/router.rs`: `rank(task, &[RouteInput], now)` with priors, Beta smoothing, speed and thrift terms, probation penalty, eligibility (incl. `capabilities.multimodal`), and the fixed `reasons` format of design section 8
   - Tests (AC 25): B 9/10 vs A 2/10 on `test` ranks B first with reasons containing `9/10 test tasks` in the exact format; no history follows role priors with the `prior` reason format; one lucky sample does not beat a strong prior; latency and cost terms break otherwise equal engines; `multimodal` tasks only rank engines with the role or capability flag; `down` excluded, `probation` penalized (`health probation x0.5` reason); tie-break by id; `roster_only` honored; deterministic across runs; score always within 0..=1; golden test on the full `reasons` list for one fixture.
-- [ ] `6.2` Store reads for the router: `core-store` query `engine_task_summary(since_30d)` grouped by engine and task type; `DELETE /v1/team/stats` [depends_on: 6.1, 1.4]
+- [x] `6.2` Store reads for the router: `core-store` query `engine_task_summary(since_30d)` grouped by engine and task type; `DELETE /v1/team/stats` [depends_on: 6.1, 1.4]
   - Tests: grouped counts, mean latency and mean cost correct on a fixture; 30-day cutoff; clear wipes only stats (roster and health stay); admin only (viewer 403).
-- [ ] `6.3` Add `POST /v1/route/suggest` and `engine_id: "auto"` in session creation, resolved before the unknown-engine check [depends_on: 6.2]
+- [x] `6.3` Add `POST /v1/route/suggest` and `engine_id: "auto"` in session creation, resolved before the unknown-engine check [depends_on: 6.2]
   - Tests (AC 26): suggest shape; 400 on empty or oversize prompt; `ranked: []` when none eligible; `auto` with `route_prompt` picks the top engine and stores its id; `auto` without `route_prompt` ranks for `other`; `route_has_image` limits to multimodal-capable engines; `auto` with nothing eligible gives 409; an explicit engine id is never altered even when the router prefers another; an unknown explicit id still returns 400; **deterministic no-network check:** a unit test that reads `router.rs` and `task_type.rs` with `include_str!` and asserts they contain none of `reqwest`, `hyper`, `std::net`, `tokio::net`, `TcpStream`, `UdpSocket`.
-- [ ] `6.4` CLI `anvil team route "<prompt>" [--image]` and `anvil team stats --reset`, plus a Team view panel for the ranking [depends_on: 6.3, 4.9]
+- [x] `6.4` CLI `anvil team route "<prompt>" [--image]` and `anvil team stats --reset`, plus a Team view panel for the ranking [depends_on: 6.3, 4.9]
   - Tests: clap parsing; ranking formatter golden test; vitest for the Team panel rendering `reasons`.
 
 ## Wave 7 — Docs and release gate [depends_on: 1.9, 2.7, 3.5, 4.10, 5.10, 6.4]
