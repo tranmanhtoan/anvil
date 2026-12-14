@@ -365,7 +365,7 @@ impl Store {
             tx.execute(
                 "DELETE FROM knowledge_runs WHERE id IN (
                    SELECT id FROM (
-                     SELECT id, ROW_NUMBER() OVER (PARTITION BY project_id ORDER BY started_at DESC, id DESC) AS rn
+                     SELECT id, ROW_NUMBER() OVER (PARTITION BY project_id ORDER BY started_at DESC, rowid DESC) AS rn
                      FROM knowledge_runs) WHERE rn > ?1)",
                 params![KEEP_KNOWLEDGE_RUNS],
             )?;

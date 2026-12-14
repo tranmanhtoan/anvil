@@ -10,8 +10,10 @@ use rusqlite::{Connection, OptionalExtension, params};
 use serde_json::Value;
 use thiserror::Error;
 use uuid::Uuid;
+mod knowledge;
 mod migrations_p2;
 mod team;
+pub use knowledge::{BATCH_SIZE, KEEP_RUNS, LEDGER_CAP, RunSummary, fts_query};
 #[cfg(test)]
 mod tests_p2;
 
@@ -29,6 +31,8 @@ pub enum StoreError {
     Conflict(String),
     #[error("invalid value: {0}")]
     Invalid(String),
+    #[error("the latest index run excluded AI chunks; re-run index with include_ai=true")]
+    NeedsReindex,
 }
 
 pub type StoreResult<T> = Result<T, StoreError>;
