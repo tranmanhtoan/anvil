@@ -112,7 +112,10 @@ impl AppState {
         store.abandon_pending_approvals()?;
         store.recover_running_knowledge_runs()?;
         let worktrees = WorktreeManager::new(data_dir);
-        let adapters = Arc::new(AdapterRegistry::load_with_builtins(adapters_dir.as_ref())?);
+        let adapters = Arc::new(
+            AdapterRegistry::load_with_builtins(adapters_dir.as_ref())?
+                .with_user_dir(&data_dir.join("user-adapters")),
+        );
         let (events_tx, _) = broadcast::channel(256);
         // ponytail: hooks load per project root once live adapters route tool calls (M2.3); empty for now.
         let broker = Arc::new(Broker::new(
@@ -415,6 +418,10 @@ pub fn build_router(state: AppState) -> Router {
             get(packs::knowledge_search),
         )
         .route("/v1/packs/{name}/{version}/apply", post(packs_repo::apply))
+        .route(
+            "/v1/packs/{name}/{version}/adapters/{id}/enable",
+            post(packs_repo::enable_adapter),
+        )
         .route(
             "/v1/packs/{name}/{version}/skills/{skill}",
             axum::routing::put(packs_skills::toggle),

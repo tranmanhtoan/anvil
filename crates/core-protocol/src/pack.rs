@@ -92,6 +92,8 @@ pub struct ApplyPackResponse {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct EnableAdapterResponse {
     pub adapter_id: String,
+    /// True when the file was copied to `<data_dir>/user-adapters`.
+    pub enabled: bool,
     /// The binary the adapter would run, for the user to read before it is loaded.
     pub command: String,
     pub message: String,
@@ -111,4 +113,11 @@ pub struct InstallResponse {
     pub signer_fingerprint: String,
     /// The signer was added to the trust list by this import (`--trust`).
     pub newly_trusted: bool,
+}
+
+/// `POST /v1/packs/{name}/{version}/adapters/{id}/enable`. Nothing is copied unless `confirm`.
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+pub struct EnableAdapterRequest {
+    #[serde(default)]
+    pub confirm: bool,
 }

@@ -149,3 +149,109 @@ async fn apply_checks_its_inputs_and_the_viewer_gate() {
         .unwrap();
     assert_eq!(r.status(), StatusCode::FORBIDDEN);
 }
+
+const ADAPTER: &str = "schema_version = 1\nid = \"tool-x\"\ndisplay_name = \"Tool X\"\ntransport = \"ndjson_stdio\"\n[binary]\ncommand = \"tool-x\"\nargs = [\"--serve\"]\n";
+
+async fn with_adapter(id_in_file: &str) -> Side {
+    let a = side().await;
+    let b = side().await;
+    let key = a.keygen().await;
+    a.write_repo(
+        "adapters/x.adapter.toml",
+        &ADAPTER.replace("tool-x", id_in_file),
+    );
+    let bytes = a.export_ok(&["adapters"]).await;
+    assert_eq!(
+        b.import(bytes, Some(&key.fingerprint)).await.status(),
+        StatusCode::CREATED
+    );
+    b
+}
+
+async fn enable(b: &Side, id: &str, confirm: bool) -> reqwest::Response {
+    b.http
+        .post(b.url(&format!("/v1/packs/demo/1.0.0/adapters/{id}/enable")))
+        .json(&json!({ "confirm": confirm }))
+        .send()
+        .await
+        .unwrap()
+}
+
+async fn adapter_ids(b: &Side) -> Vec<String> {
+    let v: Value = b
+        .http
+        .get(b.url("/v1/adapters"))
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    v["adapters"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|a| a["id"].as_str().unwrap().to_string())
+        .collect()
+}
+
+#[tokio::test]
+async fn pack_adapters_are_inactive_until_confirmed_and_load_after_a_restart() {
+    let b = with_adapter("tool-x").await;
+    assert!(!adapter_ids(&b).await.contains(&"tool-x".to_string()));
+    let list: Vec<anvil_protocol::PackInfo> = b
+        .http
+        .get(b.url("/v1/packs"))
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    assert_eq!(list[0].adapters, ["tool-x"]);
+
+    let r: anvil_protocol::EnableAdapterResponse =
+        enable(&b, "tool-x", false).await.json().await.unwrap();
+    assert!(!r.enabled);
+    assert_eq!(r.command, "tool-x --serve");
+    assert!(!b.fx.state.data_dir.join("user-adapters").exists());
+
+    let r: anvil_protocol::EnableAdapterResponse =
+        enable(&b, "tool-x", true).await.json().await.unwrap();
+    assert!(r.enabled && r.message.contains("restart"));
+    assert!(!adapter_ids(&b).await.contains(&"tool-x".to_string()));
+    assert_eq!(
+        enable(&b, "tool-x", true).await.status(),
+        StatusCode::CONFLICT
+    );
+
+    // A restart rebuilds the registry from the same data dir.
+    let extra = tempfile::tempdir().unwrap();
+    let again = crate::test_support::state_with(&b.fx.state.data_dir, extra.path());
+    assert!(again.adapters.get("tool-x").is_some());
+    // The registry reads user-adapters, never the packs directory.
+    assert!(std::fs::read_dir(b.fx.state.data_dir.join("packs/demo/1.0.0/files/adapters")).is_ok());
+    assert_eq!(
+        again
+            .adapters
+            .list()
+            .iter()
+            .filter(|m| m.id == "tool-x")
+            .count(),
+        1
+    );
+}
+
+#[tokio::test]
+async fn enabling_a_built_in_id_or_an_unknown_id_fails() {
+    let b = with_adapter("mock").await;
+    assert_eq!(
+        enable(&b, "mock", true).await.status(),
+        StatusCode::CONFLICT
+    );
+    assert!(!b.fx.state.data_dir.join("user-adapters").exists());
+    assert_eq!(
+        enable(&b, "nope", true).await.status(),
+        StatusCode::NOT_FOUND
+    );
+}

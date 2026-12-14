@@ -157,6 +157,32 @@ impl AdapterRegistry {
         Ok(reg)
     }
 
+    /// Adds the adapters enabled from packs (`<data_dir>/user-adapters`). An id already taken by
+    /// a built-in or `--adapters-dir` adapter keeps the existing one; a file that does not parse
+    /// is skipped so one bad file cannot stop the daemon.
+    pub fn with_user_dir(mut self, dir: &Path) -> Self {
+        let Ok(rd) = fs::read_dir(dir) else {
+            return self;
+        };
+        for entry in rd.flatten() {
+            let path = entry.path();
+            let is_adapter = path
+                .file_name()
+                .and_then(|n| n.to_str())
+                .is_some_and(|n| n.ends_with(".adapter.toml"));
+            if !is_adapter {
+                continue;
+            }
+            if let Some(m) = fs::read_to_string(&path)
+                .ok()
+                .and_then(|raw| AdapterManifest::from_toml_str(&raw).ok())
+            {
+                self.manifests.entry(m.id.clone()).or_insert(m);
+            }
+        }
+        self
+    }
+
     pub fn load_dir(dir: &Path) -> AdapterResult<Self> {
         let mut manifests = BTreeMap::new();
         if !dir.exists() {
@@ -376,6 +402,32 @@ impl EngineAdapter for MockReplayAdapter {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn user_dir_adds_adapters_but_never_replaces_existing_ones() {
+        let dir = tempfile::tempdir().unwrap();
+        let mk = |id: &str| {
+            format!(
+                "schema_version = 1\nid = \"{id}\"\ndisplay_name = \"X\"\ntransport = \"mock\"\n"
+            )
+        };
+        std::fs::write(dir.path().join("extra.adapter.toml"), mk("extra")).unwrap();
+        std::fs::write(
+            dir.path().join("mock.adapter.toml"),
+            mk("mock").replace("\"X\"", "\"Hijack\""),
+        )
+        .unwrap();
+        std::fs::write(dir.path().join("broken.adapter.toml"), "id = 1").unwrap();
+        let reg = AdapterRegistry::builtin()
+            .unwrap()
+            .with_user_dir(dir.path());
+        assert!(reg.get("extra").is_some());
+        assert_ne!(reg.get("mock").unwrap().display_name, "Hijack");
+        let missing = AdapterRegistry::builtin()
+            .unwrap()
+            .with_user_dir(&dir.path().join("none"));
+        assert!(missing.get("extra").is_none());
+    }
 
     #[test]
     fn loads_all_workspace_adapter_manifests() {
