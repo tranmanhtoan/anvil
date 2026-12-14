@@ -22,6 +22,7 @@ pub use envpath::{augmented_path, well_known_bin_dirs};
 pub use events::*;
 pub use fleet::*;
 pub use knowledge::*;
+pub use pack::*;
 pub use preflight::*;
 pub use session::*;
 pub use specs::*;

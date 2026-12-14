@@ -7,8 +7,20 @@ repository.workspace = true
 rust-version.workspace = true
 
 [dependencies]
+anvil-protocol = { path = "../core-protocol" }
+anvil-store = { path = "../core-store" }
+base64 = "0.22"
+chrono.workspace = true
+ed25519-dalek = { version = "2", default-features = false, features = ["std", "fast"] }
+flate2 = "1"
+rand_core = { version = "0.6", features = ["getrandom"] }
 serde.workspace = true
+serde_json.workspace = true
+sha2 = "0.10"
+tar = "0.4"
 thiserror.workspace = true
+toml.workspace = true
+uuid.workspace = true
 
 [dev-dependencies]
 tempfile.workspace = true

@@ -2,6 +2,7 @@
 
 mod dag;
 mod ears;
+pub mod pack;
 mod tasks;
 
 use std::path::Path;
