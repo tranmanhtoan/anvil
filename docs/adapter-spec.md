@@ -15,3 +15,8 @@ Anvil strictly forbids scraping or proxying consumer-plan OAuth tokens. Adapters
 - Native untouched CLI login (`native_cli_or_env`)
 - Metered BYOK API keys stored in the OS keychain (`env_keys`)
 - Local inference runtimes (`local_or_optional_key`)
+
+## Phase 2 Manifest Additions
+- `vendor` (optional string, defaults to `id`): the account owner of the engine (`aws`, `google`, `openai`, `anthropic`, `local`). Failover never moves a task to another engine of the same vendor, because that would reuse the same exhausted account (except between local runtimes).
+- `capabilities.multimodal` (optional bool, default `false`): the engine accepts image input. The capability router and the `multimodal` roster role use it.
+- `[team]` table (optional, unknown keys rejected): `quota_patterns = ["<regex>", ...]` adds engine-specific regexes that classify an error message as a quota failure. An invalid regex is skipped with a warning at load.

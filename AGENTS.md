@@ -50,6 +50,7 @@ anvil/
 ├── LICENSE                         # MIT License
 ├── .gitattributes                  # Enforces LF across Windows/macOS/Linux
 ├── .kiro/specs/phase1-core/        # Dogfooded EARS requirements, design, tasks
+├── .kiro/specs/phase2-team-intelligence/  # Phase 2 EARS requirements, design, tasks
 ├── adapters/                       # Built-in *.adapter.toml manifests
 │   ├── antigravity.adapter.toml
 │   ├── claude-code.adapter.toml
@@ -71,8 +72,12 @@ anvil/
     ├── core-broker/ core-sandbox/  # Hook Bus / autonomy gate, OS sandbox
     ├── core-context/               # Tree-sitter PageRank repo map, tool-output trimmer
     ├── local-harness/              # built-in local-LLM agent (Hashline, KV-stable prompt, wires)
-    ├── core-spec/                  # .kiro/specs/ parser, wave DAG (used by anvild)
-    └── cli/                        # `anvil` thin CLI client
+    ├── core-spec/                  # .kiro/specs/ parser, wave DAG, pack/ (.anvilpack sign/verify/install/apply)
+    └── cli/                        # `anvil` thin CLI client (+ team, knowledge, device, fleet, token, pack)
+    # Phase 2 modules: core-adapters/{router,task_type,classify,mock_ext}.rs, core-broker/team.rs,
+    # core-context/{audit,chunk,provenance,index,ledger}.rs, core-protocol/secrets.rs,
+    # core-store/{team,knowledge,tokens,fleet,packs}.rs + migrations_p2.rs, local-harness/device/,
+    # daemon/{team,failover,installed,knowledge,device,auth,tokens,ui,fleet,fleet_proxy,logs,packs*,route}.rs
 apps/desktop/                       # React 19 + Vite web UI (pnpm dev / pnpm test / pnpm e2e)
     # Planned in M2-M4:
     # ├── core-broker/              # Hook Bus (exit-2), Autonomy, MCP Gateway, Keyring

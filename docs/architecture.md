@@ -15,9 +15,13 @@
 | **ADR-04** | Cross-Platform OS & Sandbox Matrix | **Explicit OS Capability Matrix from Day 1** | macOS (`sandbox-exec`/Seatbelt + APFS CoW), Linux (`bwrap`+Landlock+seccomp + OverlayFS), Windows (**WSL2 Tier-1** for autonomous isolation & `kiro-cli` + **Native Job Objects/Restricted Tokens** fallback). |
 | **ADR-05** | Phase 1 Engine Roster | **5 First-Class Engines + Mock Replay** | Covers all 3 transport tiers: Built-in `local`, `kiro` (ACP v3), `antigravity` (ACP), `codex` (`app-server` RPC), `claude-code` (NDJSON/ACP), plus `mock` for \$0 deterministic testing. |
 | **ADR-06** | UX Center of Gravity | **Spec & Mission Control Hybrid** | Sidebar: Projects + `.kiro/specs/` Waves + Attention Inbox; Main Stage: Spec Wave DAG ↔ Thread + Inline Diff Review; Bottom Dock: Shadow-Git Time-Machine Slider + Escape-Hatch PTY + Cost/Budget Meter. |
-| **ADR-07** | Built-in Local Harness Staging | **Phase 1 = Layer A**, Phase 2 = Layer B+C | Phase 1 fixes ~80% of local coding failures (Hashline edits, Byte-0 KV-Prefix Stabilizer, Auto-Nudge/Repair, Tree-sitter AST Map); Phase 2 adds GBNF, live LSP, Verification Cascade Router, and Local Best-of-N Racing. |
+| **ADR-07** | Built-in Local Harness Staging | **Phase 1 = Layer A**, Phase 2 = Layer B+C (*Phase 2 note: device tiering ships: `crates/local-harness/src/device/` probes RAM/GPU/battery/thermal and walks a fallback model chain with an upgrade hold; `GET /v1/device`, `anvil device`*) | Phase 1 fixes ~80% of local coding failures (Hashline edits, Byte-0 KV-Prefix Stabilizer, Auto-Nudge/Repair, Tree-sitter AST Map); Phase 2 adds GBNF, live LSP, Verification Cascade Router, and Local Best-of-N Racing. |
 | **ADR-08** | Storage & Repo Footprint | **Dual-Compatibility & Zero Git Pollution** | Reads/writes `.kiro/specs/` & `AGENTS.md` natively (opt-in commit); all runtime state (SQLite WAL, Session DAG, Worktrees, Shadow-Git) lives strictly out-of-tree in OS App Data. |
 | **ADR-09** | Vendor Auth & ToS Compliance | **Front-Door Only (No OAuth Scraping/Rotation)** | External CLIs run unmodified via official interfaces (`agy acp`, `kiro-cli acp`, `codex app-server`, `claude`); `local-harness` uses local endpoints or BYOK metered API keys (`keyring-rs`). |
+| **ADR-10** | Team Roster & Quota-Aware Failover | **Roster roles (lead, deputy, multimodal, member) + pure health state machine + bounded failover chain, all inside ADR-09** | A quota or rate-limit failure moves the task to another engine on a different vendor account (never account rotation on one vendor). `failovers` links parent and child sessions, depth is capped by `max_depth` (1-3), and local-to-cloud hops need `allow_local_to_cloud`. User-attributable errors (budget, unsafe path, sandbox denial, unknown engine) are never counted as engine failures. |
+| **ADR-11** | Knowledge Provenance & Secret Rules | **Human/AI provenance per chunk, AI-authored text excluded by default, secrets never stored** | Audit reports show what was kept, deduplicated or removed and why. Provenance comes from the `ai_line_ledger` (written only by `ux::apply_session`) and git history. Files such as `.env*`, `*.pem`, `id_rsa*` and chunks matching key patterns get outcome `secret_removed` with no stored text. The same pattern list (`core-protocol/src/secrets.rs`) guards pack export. |
+| **ADR-12** | Fleet Transport & Phone Access | **TLS or loopback by default, scoped bearer tokens, same-origin static UI** | A non-loopback bind needs `--tls-cert/--tls-key` or `--allow-insecure-remote`. Tokens (`admin`, `viewer`) are stored as SHA-256 hashes; viewers are read-only. `/mcp/{key}` answers only loopback peers. Remote anvild instances are reached through an authenticated proxy (`/v1/fleet/{id}/proxy/*`), and `--ui-dir` serves the built UI without a token so a phone needs no CORS change. |
+| **ADR-13** | Brain Pack Signature Scheme | **Ed25519 over `b"anvilpack-v1\n"` + bytes of `pack.toml`; SHA-256 per file; trust by full key fingerprint** | Import fails closed: bounded tar.gz read, signature check, trusted signer, exact manifest/file match, content validation, then one DB transaction plus a rename. Apply to a project is all-or-nothing with backups. Pack adapters are stored inactive until the user enables them. Secrets are never exported. |
 
 ---
 
@@ -104,3 +108,37 @@ Solves the 4 root causes of local LLM coding failure:
 3. **No Mid-Turn System Prompt / MCP Schema Mutation** — Always batch Power/MCP activation at Task Wave / Handoff boundaries to protect KV-cache prefixes.
 4. **No Unbounded Frontier Swarms** — Always enforce hard budget circuit-breakers and default Best-of-N racing to \$0 local models.
 5. **No Mandatory Heavy Local Infra** — Never require Temporal/Kubernetes/Docker just to run Anvil locally; embed SQLite durable workflows directly inside `anvild`.
+
+---
+## 5. Phase 2 Additions (Team Intelligence)
+Source of truth: `.kiro/specs/phase2-team-intelligence/{requirements,design,tasks}.md`.
+
+### 5.1. New SQLite tables (migrations in `crates/core-store/src/migrations_p2.rs`)
+| Table | Purpose |
+| :--- | :--- |
+| `team_roster` | Engine role (`lead`, `deputy`, `multimodal`, `member`), `enabled`, `priority`; one lead enforced by a partial unique index. |
+| `engine_health` | `healthy`/`degraded`/`down`, consecutive failures, cooldown. Probation is derived at read time. |
+| `engine_task_stats` | One row per finished turn (engine, task type, outcome, latency, cost) for stats and the router. |
+| `failovers` | Parent and child session of each failover, engines, reason. |
+| `knowledge_runs`, `knowledge_chunks`, `knowledge_fts` | Knowledge audit runs, chunks with provenance and outcome, FTS5 external-content index over kept chunks. |
+| `ai_line_ledger` | Hashes of AI-added lines, written by `ux::apply_session` after apply. |
+| `api_tokens` | Hashed scoped API tokens (`admin`, `viewer`). |
+| `fleet_instances` | Registered remote anvild instances. |
+| `brain_packs`, `pack_skills`, `trusted_keys` | Installed packs, per-skill toggles, trusted signer public keys. |
+
+### 5.2. Phase 2 HTTP routes registered in `crates/daemon/src`
+Every route below is registered in the daemon; per-route request and response shapes are in the design document.
+| Route | Purpose |
+| :--- | :--- |
+| `/v1/team/engines`, `/v1/team/engines/{engine}/reset-health`, `/v1/team/roster/{engine}`, `/v1/team/settings`, `/v1/team/failovers`, `/v1/team/stats` | Roster, health, failover settings and history, per-engine stats (`DELETE` resets). |
+| `/v1/route/suggest` | Capability router ranking with reasons (`engine_id: auto` in session creation uses it). |
+| `/v1/projects/{id}/knowledge/index`, `/v1/projects/{id}/knowledge/runs`, `/v1/projects/{id}/knowledge/audit`, `/v1/projects/{id}/knowledge/search` | Knowledge indexing, run list, audit report, search. |
+| `/v1/device`, `/v1/device/chain` | Device snapshot, tier decision and fallback chain. |
+| `/v1/auth/tokens`, `/v1/auth/tokens/{id}`, `/v1/auth/whoami` | Create, list, revoke API tokens; identify the caller. |
+| `/v1/fleet/instances`, `/v1/fleet/instances/{id}`, `/v1/fleet/instances/{id}/status`, `/v1/fleet/{id}/proxy/{*path}` | Remote instance registry, status and authenticated proxy. |
+| `/v1/logs/stream` | Live daemon log SSE. |
+| `/v1/packs`, `/v1/packs/export`, `/v1/packs/import`, `/v1/packs/inspect`, `/v1/packs/keygen`, `/v1/packs/trust`, `/v1/packs/trust/{fingerprint}`, `/v1/packs/{name}/{version}`, `/v1/packs/{name}/{version}/apply`, `/v1/packs/{name}/{version}/adapters/{id}/enable`, `/v1/packs/{name}/{version}/knowledge/search`, `/v1/packs/{name}/{version}/skills/{skill}` | Brain pack lifecycle. |
+| `/mcp/{key}` | MCP gateway for a turn, loopback peers only. |
+
+### 5.3. Phase 1 routes (unchanged)
+`/.well-known/{*rest}`, `/api/chat`, `/v1/adapters`, `/v1/adapters/health`, `/v1/approvals`, `/v1/approvals/{id}/resolve`, `/v1/ask`, `/v1/current`, `/v1/health`, `/v1/mcp`, `/v1/mcp/always-allowed/remove`, `/v1/mcp/servers`, `/v1/mcp/servers/{name}`, `/v1/mcp/servers/{name}/login`, `/v1/mcp/servers/{name}/logout`, `/v1/preflight`, `/v1/projects`, `/v1/projects/open`, `/v1/projects/{id}`, `/v1/resources`, `/v1/sessions`, `/v1/sessions/{id}/apply`, `/v1/sessions/{id}/diff`, `/v1/sessions/{id}/discard`, `/v1/sessions/{id}/disk`, `/v1/sessions/{id}/events`, `/v1/sessions/{id}/fork`, `/v1/sessions/{id}/rewind`, `/v1/sessions/{id}/terminal`, `/v1/sessions/{id}/turn`, `/v1/settings`, `/v1/specs`, `/v1/specs/scan`, `/v1/specs/{id}/run-wave`, `/v1/state`, `/v1/stream`.

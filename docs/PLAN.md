@@ -106,7 +106,18 @@
 
 ---
 
-## Phase 2: Verification & Local-Frontier Synergy (Post-MVP)
+## Phase 2: Team Intelligence (spec `.kiro/specs/phase2-team-intelligence/`)
+Detailed task DAG with tests: [`tasks.md`](../.kiro/specs/phase2-team-intelligence/tasks.md). Architecture: ADR-10..ADR-13 in [`architecture.md`](architecture.md).
+- [x] **Wave 0 Foundation:** migrations, shared protocol types, secrets list, turn/fork refactor, engine-scoped mock directives.
+- [x] **Wave 1 Team Roster + Quota-Aware Failover:** roster roles, health state machine, failover chain, `anvil team`.
+- [x] **Wave 2 Knowledge Audit + Provenance:** chunking, secret and AI-authored filters, ledger, audit report, `anvil knowledge`.
+- [x] **Wave 3 Device Tiering:** device probe, model fallback chain, `GET /v1/device`, `anvil device`.
+- [x] **Wave 4 Remote Fleet + phone access:** TLS/bind policy, scoped tokens, static UI, fleet proxy, mobile layout.
+- [x] **Wave 5 Brain Pack:** signed `.anvilpack` export/import/apply, skills, `anvil pack`.
+- [x] **Wave 6 Capability Router:** `POST /v1/route/suggest`, `engine_id: auto`, `anvil team route`.
+- [ ] **Wave 7 Docs and release gate:** docs done (7.1); full verification gate (7.2) pending.
+
+## Phase 2b: Verification & Local-Frontier Synergy (Post-MVP)
 - [ ] **Verification-Driven Cascade Router + `ask_oracle` MCP tool:** Local drafts first → deterministic lint/typecheck/test gate → auto-escalate to Frontier (with compressed AST diff + failing trace) only on 2× gate failure.
 - [ ] **Live LSP `PostEdit` Diagnostics & Shared SCIP Call Graph** in `core-context` + interactive Codemaps.
 - [ ] **Wave-Pinned Lazy `POWER.md` Capability Bundles** & **`AMP_TOOLBOX` Executable Script Bridge** (`.anvil/toolbox/*.{sh,py,ts}`).

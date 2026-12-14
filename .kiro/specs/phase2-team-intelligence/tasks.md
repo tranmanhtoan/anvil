@@ -1,4 +1,4 @@
-> **Open review findings (must resolve during implementation):** see `.agents/tasks/phase2-team-intelligence/spec-review.md` (6 MEDIUM, 3 NIT). Apply each suggested fix, update design.md accordingly, and cover them with tests. The spec-review loop ended with these unresolved by user decision. Resolved so far: finding 5 (skill snapshot at wave start; task 5.7, design section 7, REQ-P2-5.5).
+> **Review findings:** all 9 findings in `.agents/tasks/phase2-team-intelligence/spec-review.md` (6 MEDIUM, 3 NIT) are resolved in design.md and covered by tests: 1 (`is_loopback_peer`, connect-info tests in `daemon/src/ui/tests.rs`, `net/tests.rs`, `auth/route_tests.rs`), 2 (`MockReplayAdapter::new`), 3 (REQ-P2-1.2 reworded), 4 (`a_cold_installed_cache_means_no_failover`), 5 (wave-start skill snapshot, task 5.7), 6 (merge `PUT`), 7 (workspace deps), 8 (`apply_session` only ledger writer), 9 (`static_ui_needs_no_token_and_the_api_still_does`).
 
 # Phase 2 Team Intelligence — Wave Task DAG
 
@@ -142,7 +142,7 @@
 
 ## Wave 7 — Docs and release gate [depends_on: 1.9, 2.7, 3.5, 4.10, 5.10, 6.4]
 
-- [ ] `7.1` Update docs: `docs/architecture.md` (ADR-10 team and failover under ADR-09 constraints, ADR-11 knowledge provenance and secret rules, ADR-12 fleet transport and phone access, ADR-13 pack signature scheme, new schema tables, ADR-07 note that device tiering ships), `docs/adapter-spec.md` (`vendor`, `capabilities.multimodal`, `[team] quota_patterns`), `docs/PLAN.md` (Phase 2 section with these waves), `docs/PROGRESS.md` (new baseline, next task), `AGENTS.md` repo map lines for the new modules
+- [x] `7.1` Update docs: `docs/architecture.md` (ADR-10 team and failover under ADR-09 constraints, ADR-11 knowledge provenance and secret rules, ADR-12 fleet transport and phone access, ADR-13 pack signature scheme, new schema tables, ADR-07 note that device tiering ships), `docs/adapter-spec.md` (`vendor`, `capabilities.multimodal`, `[team] quota_patterns`), `docs/PLAN.md` (Phase 2 section with these waves), `docs/PROGRESS.md` (new baseline, next task), `AGENTS.md` repo map lines for the new modules
   - Test: a check (script or documented grep) confirming every route in the design is mentioned in `architecture.md`; links resolve.
 - [ ] `7.2` Full verification gate [depends_on: 7.1]
   - Run `cargo fmt --all -- --check`, `cargo clippy --workspace --all-targets -- -D warnings`, `cargo test --workspace --offline`, `cd apps/desktop && pnpm typecheck && pnpm test && pnpm e2e`. Confirm no module over about 400 lines was added (`wc -l` on new files), the Phase 1 `anvil.db` upgrade test passes, `cargo tree -i aws-lc-rs` is empty, and AC 1–38 each map to at least one passing test (list the mapping in `docs/PROGRESS.md`). Do not commit unless the user asked; if asked, use `feat(phase2): ...` Conventional Commits per wave.
