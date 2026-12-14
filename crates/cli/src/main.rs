@@ -10,6 +10,7 @@ mod device;
 mod fleet;
 mod knowledge;
 mod level1;
+mod pack;
 mod spec;
 mod team;
 
@@ -77,6 +78,8 @@ enum Commands {
     Device(device::DeviceArgs),
     /// Index the project's knowledge and read its audit report
     Knowledge(knowledge::KnowledgeArgs),
+    /// Share and install Brain Packs: signed bundles of steering, specs, skills and knowledge
+    Pack(pack::PackArgs),
     /// Register remote anvild instances and check on them
     Fleet(fleet::FleetArgs),
     /// Create, list and revoke API tokens (for example a read-only token for a phone)
@@ -193,7 +196,7 @@ async fn main() -> anyhow::Result<()> {
     let client = reqwest::Client::builder()
         .default_headers(headers)
         .build()?;
-    let result = run(cli, &client, &base).await;
+    let result = run(cli, &client, &base, &data_dir).await;
     if let Err(e) = &result {
         let unauthorized = e
             .downcast_ref::<reqwest::Error>()
@@ -210,7 +213,12 @@ async fn main() -> anyhow::Result<()> {
     result
 }
 
-async fn run(cli: Cli, client: &reqwest::Client, base: &str) -> anyhow::Result<()> {
+async fn run(
+    cli: Cli,
+    client: &reqwest::Client,
+    base: &str,
+    data_dir: &std::path::Path,
+) -> anyhow::Result<()> {
     match cli.command {
         Commands::Ask {
             prompt,
@@ -227,6 +235,7 @@ async fn run(cli: Cli, client: &reqwest::Client, base: &str) -> anyhow::Result<(
         Commands::Team(args) => team::run(client, base, args).await?,
         Commands::Device(args) => device::run(client, base, args).await?,
         Commands::Knowledge(args) => knowledge::run(client, base, args).await?,
+        Commands::Pack(args) => pack::run(client, base, data_dir, args).await?,
         Commands::Fleet(args) => {
             fleet::run_fleet(client, base, args, &mut std::io::stdin().lock()).await?
         }

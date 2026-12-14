@@ -125,7 +125,7 @@ fn print_json<T: serde::Serialize>(value: &T) -> anyhow::Result<()> {
     Ok(())
 }
 
-async fn resolve_project(
+pub(crate) async fn resolve_project(
     client: &reqwest::Client,
     base: &str,
     given: Option<String>,
