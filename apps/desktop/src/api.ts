@@ -340,8 +340,11 @@ export const api = {
   fleetStatus: (id: string) => call<FleetStatus>(`/v1/fleet/instances/${encodeURIComponent(id)}/status`),
   /** Read and act on a session or approval of this daemon, or of fleet instance `instanceId`. */
   fleetSessions: (instanceId?: string) => call<Session[]>(fleetPath('/v1/sessions', instanceId)),
+  /** Pending approvals. The proxy forwards no `status` filter, so filtering happens here. */
   fleetApprovals: (instanceId?: string) =>
-    call<{ approvals: Approval[] }>(fleetPath('/v1/approvals?status=pending', instanceId)).then((r) => r.approvals),
+    call<{ approvals: Approval[] }>(fleetPath('/v1/approvals', instanceId)).then((r) =>
+      r.approvals.filter((a) => a.status === 'pending'),
+    ),
   fleetResolve: (approvalId: string, approve: boolean, instanceId?: string) =>
     call<Approval>(fleetPath(`/v1/approvals/${approvalId}/resolve`, instanceId), { body: { approve } }),
   fleetEvents: (sessionId: string, instanceId?: string) =>

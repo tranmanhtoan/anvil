@@ -110,3 +110,10 @@ describe('fleet approvals', () => {
     ])
   })
 })
+
+describe('fleet approvals list', () => {
+  it('keeps only pending approvals', async () => {
+    mockFetch(() => json({ approvals: [{ id: 'a', status: 'pending' }, { id: 'b', status: 'approved' }] }))
+    expect((await api.fleetApprovals('i')).map((a) => a.id)).toEqual(['a'])
+  })
+})

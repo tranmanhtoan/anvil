@@ -1,11 +1,10 @@
 import { defineConfig } from '@playwright/test'
 
-const DAEMON = 7790
-const MODEL = 7791
-const UI = 5190
+import { DAEMON, MODEL, REMOTE_DAEMON, UI, UI_DAEMON } from './e2e/ports'
 
 // The daemon, a scripted model server and the Vite dev server run for the whole suite.
-// Build the daemon first (`pnpm e2e` does): cargo build -p anvil-daemon.
+// Build the daemon first (`pnpm e2e` does): cargo build -p anvil-daemon. mobile.spec.ts also
+// needs the built UI in dist/ (`pnpm build`).
 export default defineConfig({
   testDir: 'e2e',
   testMatch: '*.spec.ts',
@@ -22,6 +21,20 @@ export default defineConfig({
         ANVIL_LOCAL_MODEL: 'fake-model',
         ANVIL_TERMINAL_SHELL: '/bin/sh',
       },
+      reuseExistingServer: false,
+      timeout: 60_000,
+    },
+    {
+      command: `node e2e/prepare-mobile.mjs ui && ../../target/debug/anvild --bind 127.0.0.1:${UI_DAEMON} --data-dir .e2e-mobile/ui/data --adapters-dir ../../adapters --ui-dir dist`,
+      url: `http://127.0.0.1:${UI_DAEMON}/v1/health`,
+      env: { ANVIL_LOCAL_BASE_URL: `http://127.0.0.1:${MODEL}/v1`, ANVIL_LOCAL_MODEL: 'fake-model' },
+      reuseExistingServer: false,
+      timeout: 60_000,
+    },
+    {
+      command: `node e2e/prepare-mobile.mjs remote && ../../target/debug/anvild --bind 127.0.0.1:${REMOTE_DAEMON} --data-dir .e2e-mobile/remote/data --adapters-dir ../../adapters`,
+      url: `http://127.0.0.1:${REMOTE_DAEMON}/v1/health`,
+      env: { ANVIL_LOCAL_BASE_URL: `http://127.0.0.1:${MODEL}/v1`, ANVIL_LOCAL_MODEL: 'fake-model' },
       reuseExistingServer: false,
       timeout: 60_000,
     },
