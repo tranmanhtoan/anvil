@@ -362,7 +362,7 @@ So `latest`, `docker`, `address`, `inspect` match nothing. The same function lab
 `thrift = 1 - min(mean_cost_usd / 1.0, 1)` (1.0 when no cost data),
 `score = 0.7*success + 0.15*speed + 0.15*thrift`, multiplied by `0.5` while `probation`.
 
-The coefficients `0.7/0.15/0.15` are fixed constants in one `const` block and are not configurable. "Weights moving toward outcomes" in REQ-P2-6.3 refers to the success estimate only. Eligibility: not `down`, installed, and for `multimodal` tasks role `multimodal` or `capabilities.multimodal`; non-roster engines are eligible unless `router.roster_only` (setting, default true). Ties break by `engine_id`.
+The coefficients `0.7/0.15/0.15` are fixed constants in one `const` block and are not configurable. "Weights moving toward outcomes" in REQ-P2-6.3 refers to the success estimate only. Eligibility: not `down`, installed, and for `multimodal` tasks role `multimodal` or `capabilities.multimodal`; non-roster engines are eligible unless `router.roster_only` (setting, default true). Ties break by `engine_id`. A roster entry with `enabled = false` is not eligible. `rank(task, engines, roster_only, now)` takes the setting as an argument; the daemon reads `router.roster_only` from the `settings` table (`daemon/src/route.rs`), and any value but `false` means roster only. `anvil team stats --reset` calls `DELETE /v1/team/stats`; `POST /v1/route/suggest` is admin only (the viewer gate allows GET routes only).
 
 **`reasons` format** (fixed; values rounded with Rust `{:.2}` unless stated, in this order, each only when applicable):
 
