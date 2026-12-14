@@ -20,6 +20,7 @@ pub use api::*;
 pub use approval::*;
 pub use envpath::{augmented_path, well_known_bin_dirs};
 pub use events::*;
+pub use knowledge::*;
 pub use preflight::*;
 pub use session::*;
 pub use specs::*;

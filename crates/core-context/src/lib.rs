@@ -1,6 +1,8 @@
 //! Code context for agents: a PageRank-ranked structural repo map (Tree-sitter) and a
 //! tool-output trimmer.
 
+pub mod audit;
+pub mod chunk;
 mod extract;
 mod rank;
 mod repomap;

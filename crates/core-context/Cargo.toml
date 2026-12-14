@@ -7,14 +7,20 @@ repository.workspace = true
 rust-version.workspace = true
 
 [dependencies]
+anvil-protocol = { path = "../core-protocol" }
 ignore = "0.4"
+regex.workspace = true
+serde.workspace = true
+sha2 = "0.10"
 thiserror.workspace = true
+toml.workspace = true
 tree-sitter = "0.27"
 tree-sitter-go = "0.25"
 tree-sitter-javascript = "0.25"
 tree-sitter-python = "0.25"
 tree-sitter-rust = "0.24"
 tree-sitter-typescript = "0.23"
+xxhash-rust = { version = "0.8", features = ["xxh3"] }
 
 [dev-dependencies]
 tempfile.workspace = true
