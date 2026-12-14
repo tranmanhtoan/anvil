@@ -1,11 +1,18 @@
 import { useEffect, useMemo, useState } from 'react'
 import { type AdapterInfo, type AutonomyTier, type Project, type SessionStatus, api } from './api'
+import { Login } from './Login'
 import { Palette } from './Palette'
+import { Shell } from './Shell'
 import { pendingApprovals, retryStream, useStore } from './store'
 import { Button, EngineBullet, Field, Icon, type IconName, Kbd, ago, selectClass, shortId, statusLabel } from './ui'
 import { Connections } from './views/Connections'
+import { Device } from './views/Device'
+import { Fleet } from './views/Fleet'
 import { Inbox } from './views/Inbox'
+import { Knowledge } from './views/Knowledge'
+import { More } from './views/More'
 import { Specs } from './views/Specs'
+import { Team } from './views/Team'
 import { Thread } from './views/Thread'
 
 const TIERS: { id: AutonomyTier; label: string }[] = [
@@ -380,6 +387,7 @@ export function App() {
   }, [allSessions, projectId, projects.length, showAllSessions])
 
   useEffect(() => {
+    void useStore.getState().loadScope()
     const disconnect = useStore.getState().connect()
     return disconnect
   }, [])
@@ -403,6 +411,9 @@ export function App() {
       { id: 'inbox', label: 'Go to Inbox', run: () => setView('inbox') },
       { id: 'specs', label: 'Go to Specs', run: () => setView('specs') },
       { id: 'connections', label: 'Go to Connections', run: () => setView('connections') },
+      { id: 'knowledge', label: 'Go to Knowledge', run: () => setView('knowledge') },
+      { id: 'team', label: 'Go to Team', run: () => setView('team') },
+      { id: 'fleet', label: 'Go to Fleet', run: () => setView('fleet') },
       {
         id: 'new-session',
         label: 'New session',
@@ -448,9 +459,10 @@ export function App() {
     setNewSessionOpen(true)
   }
 
+  if (store.needsLogin) return <Login />
   return (
-    <div className="flex h-full bg-canvas">
-      {sidebarOpen && (
+    <Shell
+      sidebar={sidebarOpen && (
         <aside className="flex w-64 shrink-0 flex-col gap-3.5 border-r border-line bg-surface px-3 pb-3 pt-3.5">
           {/* Header: Brand + Live pill + Theme & Collapse controls */}
           <div className="flex items-center gap-2 px-1">
@@ -500,6 +512,10 @@ export function App() {
           <nav className="space-y-0.5" aria-label="Main">
             {nav('inbox', 'Inbox', 'inbox', pending)}
             {nav('specs', 'Specs', 'route')}
+            {nav('knowledge', 'Knowledge', 'search')}
+            {nav('team', 'Team', 'route')}
+            {nav('fleet', 'Fleet', 'anvil')}
+            {nav('device', 'Device', 'wrench')}
             {nav('connections', 'Connections', 'wrench')}
           </nav>
 
@@ -577,7 +593,7 @@ export function App() {
           </div>
         </aside>
       )}
-
+    >
       <main className="relative min-w-0 flex-1 overflow-auto">
         {!sidebarOpen && (
           <button
@@ -593,6 +609,11 @@ export function App() {
         {view === 'specs' && <Specs />}
         {view === 'connections' && <Connections />}
         {view === 'thread' && <Thread />}
+        {view === 'knowledge' && <Knowledge />}
+        {view === 'team' && <Team />}
+        {view === 'device' && <Device />}
+        {view === 'fleet' && <Fleet />}
+        {view === 'more' && <More />}
         {error && (
           <div
             role="alert"
@@ -621,6 +642,6 @@ export function App() {
         )}
       </main>
       {palette && <Palette commands={commands} onClose={() => setPalette(false)} />}
-    </div>
+    </Shell>
   )
 }

@@ -1,8 +1,11 @@
 import { create } from 'zustand'
 import { notifyApproval } from './tauri'
-import { type Approval, type Frame, type Project, type Session, type SessionEvent, api, streamUrl } from './api'
+import {
+  type Approval, type FleetInstance, type FleetStatus, type Frame, type NewFleetInstance, type Project, type Session,
+  type SessionEvent, type TokenScope, ApiError, api, streamUrl,
+} from './api'
 
-export type View = 'inbox' | 'specs' | 'thread' | 'connections'
+export type View = 'inbox' | 'specs' | 'thread' | 'connections' | 'knowledge' | 'team' | 'device' | 'fleet' | 'more'
 
 /** The part of the state that SSE frames change; kept pure so it can be unit-tested. */
 export interface Data {
@@ -53,6 +56,42 @@ export const pendingApprovals = (d: Data): Approval[] =>
 export const attentionSessions = (d: Data): Session[] =>
   Object.values(d.sessions).filter((s) => s.status === 'needs_attention' || s.status === 'failed')
 
+/** Remote instances and their last status. Never holds an instance token. */
+export interface FleetState {
+  instances: FleetInstance[]
+  statuses: Record<string, FleetStatus>
+  selected: string | null
+}
+
+export const emptyFleet = (): FleetState => ({ instances: [], statuses: {}, selected: null })
+
+export type FleetAction =
+  | { type: 'loaded'; instances: FleetInstance[] }
+  | { type: 'added'; instance: FleetInstance }
+  | { type: 'removed'; id: string }
+  | { type: 'status'; id: string; status: FleetStatus }
+  | { type: 'select'; id: string | null }
+
+export function fleetReducer(f: FleetState, a: FleetAction): FleetState {
+  switch (a.type) {
+    case 'loaded': {
+      const ids = new Set(a.instances.map((i) => i.id))
+      const statuses = Object.fromEntries(Object.entries(f.statuses).filter(([id]) => ids.has(id)))
+      return { instances: a.instances, statuses, selected: f.selected && ids.has(f.selected) ? f.selected : null }
+    }
+    case 'added':
+      return { ...f, instances: [...f.instances.filter((i) => i.id !== a.instance.id), a.instance] }
+    case 'removed': {
+      const { [a.id]: _gone, ...statuses } = f.statuses
+      return { instances: f.instances.filter((i) => i.id !== a.id), statuses, selected: f.selected === a.id ? null : f.selected }
+    }
+    case 'status':
+      return { ...f, statuses: { ...f.statuses, [a.id]: a.status } }
+    case 'select':
+      return { ...f, selected: a.id }
+  }
+}
+
 interface UiState extends Data {
   connection: 'connecting' | 'open' | 'closed'
   view: View
@@ -69,6 +108,18 @@ interface UiState extends Data {
   loadEvents: (sessionId: string) => Promise<void>
   loadApprovals: () => Promise<void>
   resolve: (id: string, approve: boolean, remember?: boolean) => Promise<void>
+  /** `null` until known; `viewer` disables every write control. */
+  scope: TokenScope | null
+  /** True when the daemon refused the token (show the login screen). */
+  needsLogin: boolean
+  loadScope: () => Promise<void>
+  fleet: FleetState
+  fleetDispatch: (a: FleetAction) => void
+  loadFleet: () => Promise<void>
+  /** Sends the token to the local daemon once; only the returned id, name and URL are kept. */
+  addFleetInstance: (req: NewFleetInstance) => Promise<boolean>
+  removeFleetInstance: (id: string) => Promise<void>
+  refreshFleetStatus: (id: string) => Promise<void>
 }
 
 /** Re-opens the live stream, which also reloads projects and sessions. Set by `connect`. */
@@ -82,6 +133,9 @@ export const useStore = create<UiState>((set, get) => ({
   projectId: null,
   error: null,
   drafts: {},
+  scope: null,
+  needsLogin: false,
+  fleet: emptyFleet(),
   setView: (view) => set({ view }),
   openSession: (id) => {
     set({ selectedSessionId: id, view: 'thread' })
@@ -166,6 +220,54 @@ export const useStore = create<UiState>((set, get) => ({
     } catch (e) {
       set({ error: (e as Error).message })
       void get().loadApprovals()
+    }
+  },
+  loadScope: async () => {
+    try {
+      const { scope } = await api.whoami()
+      set({ scope, needsLogin: false })
+    } catch (e) {
+      if (e instanceof ApiError && e.status === 401) set({ scope: null, needsLogin: true })
+    }
+  },
+  fleetDispatch: (a) => set((s) => ({ fleet: fleetReducer(s.fleet, a) })),
+  loadFleet: async () => {
+    try {
+      get().fleetDispatch({ type: 'loaded', instances: await api.fleetInstances() })
+    } catch (e) {
+      set({ error: (e as Error).message })
+    }
+  },
+  addFleetInstance: async (req) => {
+    try {
+      const made = await api.fleetAdd(req)
+      const instance: FleetInstance = {
+        id: made.id,
+        name: made.name,
+        base_url: made.base_url,
+        allow_plain_http: req.allow_plain_http ?? false,
+        created_at: Math.floor(Date.now() / 1000),
+      }
+      get().fleetDispatch({ type: 'added', instance })
+      return true
+    } catch (e) {
+      set({ error: (e as Error).message })
+      return false
+    }
+  },
+  removeFleetInstance: async (id) => {
+    try {
+      await api.fleetRemove(id)
+      get().fleetDispatch({ type: 'removed', id })
+    } catch (e) {
+      set({ error: (e as Error).message })
+    }
+  },
+  refreshFleetStatus: async (id) => {
+    try {
+      get().fleetDispatch({ type: 'status', id, status: await api.fleetStatus(id) })
+    } catch (e) {
+      set({ error: (e as Error).message })
     }
   },
 }))

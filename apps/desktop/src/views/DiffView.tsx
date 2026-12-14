@@ -16,6 +16,7 @@ export function DiffView({
   checkpoint,
   disabled,
   onComment,
+  fetchDiff,
 }: {
   sessionId: string
   /** Changes whenever the session produced new events, to refetch the diff. */
@@ -23,6 +24,8 @@ export function DiffView({
   checkpoint: string | null
   disabled: boolean
   onComment: (prompt: string) => void
+  /** Where the diff comes from; defaults to this daemon's session (the Fleet view passes the proxy). */
+  fetchDiff?: () => Promise<{ diff: string }>
 }) {
   const [files, setFiles] = useState<DiffFile[] | null>(null)
   const [error, setError] = useState<string | null>(null)
@@ -31,12 +34,12 @@ export function DiffView({
 
   const load = useCallback(async () => {
     try {
-      setFiles(parseDiff((await api.diff(sessionId)).diff))
+      setFiles(parseDiff((await (fetchDiff ? fetchDiff() : api.diff(sessionId))).diff))
       setError(null)
     } catch (e) {
       setError((e as Error).message)
     }
-  }, [sessionId])
+  }, [sessionId, fetchDiff])
 
   useEffect(() => {
     setSel(null)

@@ -9,6 +9,8 @@ interface InboxProps {
 
 export function Inbox({ onStartSession, onOpenPalette }: InboxProps) {
   const data = useStore()
+  const ro = data.scope === 'viewer'
+  const roTitle = ro ? 'needs an admin token' : undefined
   const approvals = useMemo(() => pendingApprovals(data), [data])
   const attention = useMemo(() => attentionSessions(data), [data])
   const recentSessions = useMemo(
@@ -27,7 +29,7 @@ export function Inbox({ onStartSession, onOpenPalette }: InboxProps) {
       if (e.metaKey || e.ctrlKey || e.altKey || t.closest('input, textarea, select')) return
       if (e.key === 'j') setIndex((i) => Math.min(i + 1, approvals.length - 1))
       else if (e.key === 'k') setIndex((i) => Math.max(i - 1, 0))
-      else if (selected && (e.key === 'a' || e.key === 'd')) void data.resolve(selected.id, e.key === 'a')
+      else if (!ro && selected && (e.key === 'a' || e.key === 'd')) void data.resolve(selected.id, e.key === 'a')
     }
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
@@ -116,17 +118,18 @@ export function Inbox({ onStartSession, onOpenPalette }: InboxProps) {
                   {a.subject}
                 </pre>
                 <div className="mt-3 flex gap-2">
-                  <Button tone="primary" icon="check" onClick={() => void data.resolve(a.id, true)}>Approve</Button>
+                  <Button tone="primary" icon="check" disabled={ro} title={roTitle} onClick={() => void data.resolve(a.id, true)}>Approve</Button>
                   {a.category === 'mcp' && (
                     <Button
                       icon="check"
+                      disabled={ro}
                       title={`Run ${a.tool_name} from now on without asking. Undo in Connections.`}
                       onClick={() => void data.resolve(a.id, true, true)}
                     >
                       Always allow {a.tool_name}
                     </Button>
                   )}
-                  <Button tone="danger" icon="x" onClick={() => void data.resolve(a.id, false)}>Deny</Button>
+                  <Button tone="danger" icon="x" disabled={ro} title={roTitle} onClick={() => void data.resolve(a.id, false)}>Deny</Button>
                 </div>
               </li>
             )

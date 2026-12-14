@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
-import type { Approval, Session, SessionEvent } from './api'
-import { applyFrame, attentionSessions, emptyData, mergeEvents, pendingApprovals } from './store'
+import type { Approval, FleetInstance, FleetStatus, Session, SessionEvent } from './api'
+import { applyFrame, attentionSessions, emptyData, emptyFleet, fleetReducer, mergeEvents, pendingApprovals, useStore } from './store'
+import { MemoryStorage, json, mockFetch } from './testing'
 
 const session = (id: string, status: Session['status'] = 'idle'): Session => ({
   id, project_id: 'p', parent_session_id: null, engine_id: 'mock', worktree_path: '/w',
@@ -66,5 +67,48 @@ describe('selectors', () => {
     const old = event(1)
     const fresh = { ...event(1), payload: { text: 'new' } }
     expect(mergeEvents([old], [fresh])[0]?.payload).toEqual({ text: 'new' })
+  })
+})
+
+describe('fleet slice', () => {
+  const inst = (id: string): FleetInstance => ({ id, name: id, base_url: `https://${id}`, allow_plain_http: false, created_at: 1 })
+  const status: FleetStatus = { reachable: true, latency_ms: 3 }
+  it('loads, adds, records status, selects and removes', () => {
+    let f = fleetReducer(emptyFleet(), { type: 'loaded', instances: [inst('a'), inst('b')] })
+    f = fleetReducer(f, { type: 'status', id: 'a', status })
+    f = fleetReducer(f, { type: 'select', id: 'a' })
+    f = fleetReducer(f, { type: 'added', instance: inst('c') })
+    expect(f.instances.map((i) => i.id)).toEqual(['a', 'b', 'c'])
+    f = fleetReducer(f, { type: 'removed', id: 'a' })
+    expect(f.instances.map((i) => i.id)).toEqual(['b', 'c'])
+    expect(f.statuses.a).toBeUndefined()
+    expect(f.selected).toBeNull()
+  })
+  it('drops statuses and the selection of instances gone after a reload', () => {
+    let f = fleetReducer(emptyFleet(), { type: 'loaded', instances: [inst('a')] })
+    f = fleetReducer(f, { type: 'status', id: 'a', status })
+    f = fleetReducer(f, { type: 'select', id: 'a' })
+    f = fleetReducer(f, { type: 'loaded', instances: [inst('b')] })
+    expect(f).toEqual({ instances: [inst('b')], statuses: {}, selected: null })
+  })
+  it('never keeps a fleet token in store state after submit', async () => {
+    globalThis.localStorage = new MemoryStorage()
+    globalThis.sessionStorage = new MemoryStorage()
+    const calls = mockFetch(() => json({ id: 'i1', name: 'box', base_url: 'https://box' }, 201))
+    const secret = 'remote-secret-0123456789'
+    const ok = await useStore.getState().addFleetInstance({ name: 'box', base_url: 'https://box', token: secret })
+    expect(ok).toBe(true)
+    expect((calls[0]?.body as { token: string }).token).toBe(secret)
+    const state = useStore.getState()
+    expect(state.fleet.instances.map((i) => i.id)).toEqual(['i1'])
+    expect(JSON.stringify({ ...state })).not.toContain(secret)
+  })
+  it('learns the scope and asks for a login on 401', async () => {
+    mockFetch(() => json({ scope: 'viewer' }))
+    await useStore.getState().loadScope()
+    expect(useStore.getState().scope).toBe('viewer')
+    mockFetch(() => json({ error: 'no' }, 401))
+    await useStore.getState().loadScope()
+    expect(useStore.getState().needsLogin).toBe(true)
   })
 })

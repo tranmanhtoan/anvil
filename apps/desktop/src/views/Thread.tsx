@@ -119,7 +119,7 @@ function EventRow({ e }: { e: SessionEvent }) {
 }
 
 export function Thread() {
-  const { sessions, events, selectedSessionId, setError, drafts, projects } = useStore()
+  const { sessions, events, selectedSessionId, setError, drafts, projects, scope } = useStore()
   const session = selectedSessionId ? sessions[selectedSessionId] : undefined
   const list = useMemo(() => (session ? events[session.id] ?? [] : []), [events, session])
   const [prompt, setPrompt] = useState('')
@@ -157,7 +157,8 @@ export function Thread() {
 
   if (!session) return <Empty icon="chat">Pick a session on the left, or create one.</Empty>
   const checkpoints = list.filter((e) => e.kind === 'turn_complete' && e.shadow_sha)
-  const closed = session.status === 'done'
+  // A viewer token reads the thread but cannot send, apply, discard or rewind.
+  const closed = session.status === 'done' || scope === 'viewer'
 
   const sendPrompt = async (q: string) => {
     if (!q || sending) return

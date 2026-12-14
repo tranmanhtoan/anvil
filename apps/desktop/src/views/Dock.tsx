@@ -81,6 +81,7 @@ function CostMeter({ session, events, turns }: { session: Session; events: Sessi
  *  engine, and the cost meter. */
 export function Dock({ session, events, onRewind }: { session: Session; events: SessionEvent[]; onRewind: (sha: string) => void }) {
   const { openSession, setError } = useStore()
+  const ro = useStore((s) => s.scope === 'viewer')
   const points = useMemo(() => checkpoints(events), [events])
   const [index, setIndex] = useState(Math.max(0, points.length - 1))
   const [forking, setForking] = useState(false)
@@ -145,13 +146,13 @@ export function Dock({ session, events, onRewind }: { session: Session; events: 
         <span className="ml-auto flex items-center gap-2">
           <Button
             icon="rewind"
-            disabled={closed || !current || index >= points.length - 1}
+            disabled={ro || closed || !current || index >= points.length - 1}
             onClick={() => current && onRewind(current.sha)}
-            title="Restore the sandbox to the selected checkpoint"
+            title={ro ? 'needs an admin token' : 'Restore the sandbox to the selected checkpoint'}
           >
             Rewind here
           </Button>
-          <Button icon="fork" disabled={closed || !current} onClick={startFork} title="Continue from the selected checkpoint with another engine">
+          <Button icon="fork" disabled={ro || closed || !current} onClick={startFork} title="Continue from the selected checkpoint with another engine">
             Fork…
           </Button>
         </span>
