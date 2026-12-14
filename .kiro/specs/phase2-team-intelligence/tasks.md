@@ -66,7 +66,7 @@
   - Tests (AC 11): mock session writes a file with 4 qualifying lines, apply, index: the chunk is `ai` with basis `ledger`; trivial added lines (`}`, `end`) are not recorded (row count asserted); a human edit afterwards keeps untouched AI lines `ai` and the human line `human`; a ledger write failure still returns apply success and logs a warning; applying a session that deleted a file records nothing for it.
 - [x] `2.6` Add routes `POST /v1/projects/{id}/knowledge/index`, `GET .../knowledge/audit`, `GET .../knowledge/runs`, `GET .../knowledge/search` in `daemon/src/knowledge.rs` (index in `spawn_blocking`, single flight per project, 409 on `NeedsReindex`) [depends_on: 2.3, 2.4, 2.5]
   - Tests: 202 then poll to `done`; second index while running gives 409; unknown project 404; param bounds 400; search param bounds and empty `q` 400; blocking task panic recorded as `failed` (inject via a panicking test provenance); AC 13 (`git status --porcelain`, `rev-parse HEAD`, `for-each-ref`, and `.git/index` bytes identical before and after).
-- [ ] `2.7` Add CLI `anvil knowledge index|audit|search` in `cli/src/knowledge.rs` [depends_on: 2.6]
+- [x] `2.7` Add CLI `anvil knowledge index|audit|search` in `cli/src/knowledge.rs` [depends_on: 2.6]
   - Tests: clap parsing; table formatter on a fixed report fixture (golden string including `secret_removed`); `--json` round trip; end-to-end against an in-process daemon on a temp repo.
 
 ## Wave 3 — Device Tiering for local-harness (priority 3) [depends_on: 0.2, 0.3]
