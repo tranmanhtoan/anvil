@@ -4,6 +4,8 @@
 pub mod audit;
 pub mod chunk;
 mod extract;
+pub mod ledger;
+pub mod provenance;
 mod rank;
 mod repomap;
 mod trim;
