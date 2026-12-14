@@ -129,6 +129,8 @@ pub(crate) const ROUTES: &[(&str, RouteClass)] = &[
     ("/v1/team/engines/{engine}/reset-health", AdminOnly),
     ("/v1/team/failovers", ViewerOk),
     ("/v1/team/settings", AdminOnly),
+    ("/v1/team/stats", AdminOnly),
+    ("/v1/route/suggest", AdminOnly),
     ("/v1/mcp", AdminOnly),
     ("/v1/mcp/servers", AdminOnly),
     ("/v1/mcp/servers/{name}", AdminOnly),

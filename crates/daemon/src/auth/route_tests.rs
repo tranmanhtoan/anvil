@@ -75,6 +75,8 @@ async fn viewer_reads_allowlisted_routes_and_is_refused_everything_else() {
         ("GET", "/v1/auth/tokens"),
         ("GET", "/v1/sessions/x/terminal"),
         ("POST", "/v1/ask"),
+        ("POST", "/v1/route/suggest"),
+        ("DELETE", "/v1/team/stats"),
         ("POST", "/v1/sessions"),
         ("POST", "/v1/projects"),
         ("GET", "/v1/fleet/instances"),

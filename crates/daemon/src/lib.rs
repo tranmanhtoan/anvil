@@ -43,6 +43,7 @@ mod packs_export;
 mod packs_repo;
 mod packs_skills;
 mod resources;
+mod route;
 mod specs;
 mod team;
 mod terminal;
@@ -365,6 +366,8 @@ pub fn build_router(state: AppState) -> Router {
             "/v1/team/settings",
             get(team::get_settings).put(team::put_settings),
         )
+        .route("/v1/route/suggest", post(route::route_suggest))
+        .route("/v1/team/stats", axum::routing::delete(route::delete_stats))
         .route("/v1/auth/whoami", get(tokens::whoami))
         .route("/v1/auth/tokens", post(tokens::create).get(tokens::list))
         .route(
@@ -639,6 +642,15 @@ pub(crate) async fn create_session_with(
     req: CreateSessionRequest,
     skills: Option<&[anvil_protocol::SkillSummary]>,
 ) -> Result<(StatusCode, Json<anvil_protocol::Session>), ApiError> {
+    // `auto` is resolved first; any other id (even an unknown one) is used untouched.
+    let mut req = req;
+    if req.engine_id == "auto" {
+        req.engine_id = route::resolve_auto(
+            state,
+            req.route_prompt.as_deref(),
+            req.route_has_image.unwrap_or(false),
+        )?;
+    }
     if state.adapters.get(&req.engine_id).is_none() {
         return Err(ApiError::BadRequest(format!(
             "unknown engine '{}'",
