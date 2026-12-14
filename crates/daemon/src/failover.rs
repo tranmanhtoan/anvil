@@ -200,6 +200,7 @@ pub(crate) async fn try_failover(
         tried_engines: tried.engines.clone(),
         tried_vendors: tried.vendors.clone(),
         has_image: hop.has_image,
+        new_wave: false,
     };
     let nested_prompt = format!(
         "{}{original}",

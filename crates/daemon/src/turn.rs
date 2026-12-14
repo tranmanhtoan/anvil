@@ -25,6 +25,8 @@ pub(crate) struct Hop {
     pub tried_vendors: Vec<String>,
     /// The request said the task includes an image (labels statistics only).
     pub has_image: bool,
+    /// The request starts a new Task Wave (a model upgrade may take effect).
+    pub new_wave: bool,
 }
 
 /// A failed turn: the original API error, plus the failover that was tried and did not complete.
@@ -96,7 +98,7 @@ pub(crate) async fn execute_turn(
     let task_type = classify_task(strip_handoff_preamble(&prompt), hop.has_image);
     let started = std::time::Instant::now();
     let original_prompt = prompt.clone();
-    let result = run_turn_once(state, &session, prompt).await;
+    let result = run_turn_once(state, &session, prompt, hop.new_wave).await;
     let latency_ms = started.elapsed().as_millis() as i64;
     match result {
         Ok(ok) => {
@@ -147,6 +149,7 @@ async fn run_turn_once(
     state: &AppState,
     session: &Session,
     prompt: String,
+    new_wave: bool,
 ) -> Result<RunOk, RunFailure> {
     if session.status == SessionStatus::Done {
         return Err(ApiError::Conflict(
@@ -170,7 +173,8 @@ async fn run_turn_once(
         }
     }
 
-    let adapter = state.resolve_adapter(&session.engine_id)?;
+    let new_wave = new_wave || crate::device::is_first_turn(state, &session.id)?;
+    let (adapter, picked) = state.resolve_adapter_for(session, new_wave).await?;
     let shadow = state
         .worktrees
         .open_shadow(&session.worktree_id, PathBuf::from(&session.worktree_path))?;
@@ -195,6 +199,9 @@ async fn run_turn_once(
         event: start_ev.clone(),
     });
     emitted.push(start_ev);
+    if let Some(ev) = crate::device::note_model_switch(state, session, picked.as_ref())? {
+        emitted.push(ev);
+    }
 
     let mcp_turn = state.mcp.open_turn(
         &session.id,

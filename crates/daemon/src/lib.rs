@@ -28,6 +28,7 @@ use serde_json::json;
 use tokio::sync::broadcast;
 use tokio_stream::wrappers::BroadcastStream;
 pub mod auth;
+mod device;
 mod failover;
 mod fork;
 pub mod installed;
@@ -62,6 +63,12 @@ pub struct AppState {
     pub installed_cache: installed::InstalledCache,
     /// The daemon's data directory (holds `provenance.toml`).
     pub data_dir: Arc<PathBuf>,
+    /// Device probe, model selection state and the model catalog (see `device`).
+    pub device: Arc<anvil_local_harness::device::DeviceService>,
+    pub catalog: Arc<anvil_local_harness::device::Catalog>,
+    /// Test hook: replaces `LocalConfig::from_env()` for the `local` engine.
+    #[cfg(test)]
+    pub(crate) local_override: Arc<std::sync::Mutex<Option<anvil_local_harness::LocalConfig>>>,
     /// Test hook: replaces the git-and-ledger provenance source of knowledge index runs.
     #[cfg(test)]
     pub(crate) source_override:
@@ -100,6 +107,12 @@ impl AppState {
             mcp: Arc::new(mcp::McpHub::new(data_dir)),
             installed_cache: installed::InstalledCache::default(),
             data_dir: Arc::new(data_dir.to_path_buf()),
+            device: Arc::new(anvil_local_harness::device::DeviceService::new(
+                device::probe_from_env(),
+            )),
+            catalog: Arc::new(anvil_local_harness::device::Catalog::load(data_dir)),
+            #[cfg(test)]
+            local_override: Arc::default(),
             #[cfg(test)]
             source_override: Arc::default(),
             terminal_shell: std::env::var("ANVIL_TERMINAL_SHELL")
@@ -113,6 +126,14 @@ impl AppState {
     }
 
     fn resolve_adapter(&self, engine_id: &str) -> Result<Box<dyn EngineAdapter>, ApiError> {
+        self.build_adapter(engine_id, None)
+    }
+    /// `local_model` replaces the model of the `local` engine for this turn only.
+    fn build_adapter(
+        &self,
+        engine_id: &str,
+        local_model: Option<String>,
+    ) -> Result<Box<dyn EngineAdapter>, ApiError> {
         let manifest = self
             .adapters
             .get(engine_id)
@@ -132,7 +153,7 @@ impl AppState {
             anvil_protocol::TransportKind::BuiltinLocal => {
                 Ok(Box::new(anvil_local_harness::LocalAdapter::new(
                     self.broker.clone(),
-                    anvil_local_harness::LocalConfig::from_env(),
+                    self.local_config(local_model),
                 )))
             }
             anvil_protocol::TransportKind::NdjsonStdio => {
@@ -277,6 +298,8 @@ pub fn build_router(state: AppState) -> Router {
         .route("/v1/projects/{id}/knowledge/audit", get(knowledge::audit))
         .route("/v1/projects/{id}/knowledge/runs", get(knowledge::runs))
         .route("/v1/projects/{id}/knowledge/search", get(knowledge::search))
+        .route("/v1/device", get(device::get_device))
+        .route("/v1/device/chain", axum::routing::put(device::put_chain))
         .route("/v1/team/engines", get(team::list_engines))
         .route(
             "/v1/team/roster/{engine}",
@@ -545,6 +568,7 @@ async fn send_turn(
     let hop = turn::Hop {
         origin_session_id: session.id.clone(),
         has_image: req.has_image.unwrap_or(false),
+        new_wave: req.new_wave.unwrap_or(false),
         ..Default::default()
     };
     turn::execute_turn(&state, session, req.prompt, hop)

@@ -51,6 +51,8 @@ impl AppState {
             }
         });
         let state = self.clone();
+        tokio::spawn(crate::device::observe_loop(state));
+        let state = self.clone();
         tokio::spawn(async move {
             loop {
                 if let Err(e) = state.store.prune_retention(crate::turn::unix_now()) {
