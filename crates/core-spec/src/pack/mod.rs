@@ -10,6 +10,7 @@ pub mod skill;
 pub mod verify;
 
 pub use archive::{Limits, PackArchive, read_archive, write_archive};
+pub use ed25519_dalek::SigningKey;
 pub use manifest::{PackFile, PackManifest, PackSkillEntry, check_rel_path};
 pub use sign::{FileKeyStore, KeyStore, MemoryKeyStore, fingerprint, sign_manifest};
 pub use skill::{ParsedSkill, parse_skill};

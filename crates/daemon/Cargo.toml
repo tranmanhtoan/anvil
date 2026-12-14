@@ -31,6 +31,7 @@ reqwest.workspace = true
 rustls.workspace = true
 sha2 = "0.10"
 sysinfo = { version = "0.36.1", default-features = false, features = ["system"] }
+toml.workspace = true
 tower = { version = "0.5", features = ["util"] }
 url = "2"
 portable-pty = "0.9"

@@ -18,7 +18,7 @@ mod team;
 mod tokens;
 pub use fleet::FleetRow;
 pub use knowledge::{BATCH_SIZE, KEEP_RUNS, LEDGER_CAP, RunSummary, fts_query};
-pub use packs::{PackRow, SkillToggle, TrustedKey};
+pub use packs::{HumanChunk, PackRow, SkillToggle, TrustedKey};
 #[cfg(test)]
 mod tests_p2;
 

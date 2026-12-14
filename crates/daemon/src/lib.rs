@@ -38,6 +38,8 @@ mod knowledge;
 pub mod logs;
 pub mod mcp;
 pub mod net;
+mod packs;
+mod packs_export;
 mod resources;
 mod specs;
 mod team;
@@ -197,6 +199,7 @@ pub enum ApiError {
     TooManyRequests(String),
     Conflict(String),
     Forbidden(String),
+    TooLarge(String),
     Internal(String),
 }
 
@@ -250,6 +253,7 @@ impl ApiError {
             | Self::TooManyRequests(m)
             | Self::Conflict(m)
             | Self::Forbidden(m)
+            | Self::TooLarge(m)
             | Self::Internal(m) => m,
         }
     }
@@ -264,6 +268,7 @@ impl ApiError {
             Self::BudgetExceeded(_) => StatusCode::PAYMENT_REQUIRED,
             Self::Conflict(_) => StatusCode::CONFLICT,
             Self::Forbidden(_) => StatusCode::FORBIDDEN,
+            Self::TooLarge(_) => StatusCode::PAYLOAD_TOO_LARGE,
             Self::TooManyRequests(_) => StatusCode::TOO_MANY_REQUESTS,
             Self::Internal(_) => StatusCode::INTERNAL_SERVER_ERROR,
         }
@@ -355,6 +360,37 @@ pub fn build_router(state: AppState) -> Router {
         .route(
             "/v1/fleet/{id}/proxy/{*path}",
             axum::routing::any(fleet_proxy::proxy),
+        )
+        .route("/v1/packs", get(packs::list))
+        .route("/v1/packs/export", post(packs_export::export))
+        .route(
+            "/v1/packs/import",
+            post(packs::import).layer(axum::extract::DefaultBodyLimit::max(
+                anvil_spec::pack::install::MAX_BODY_BYTES,
+            )),
+        )
+        .route(
+            "/v1/packs/inspect",
+            post(packs::inspect).layer(axum::extract::DefaultBodyLimit::max(
+                anvil_spec::pack::install::MAX_BODY_BYTES,
+            )),
+        )
+        .route("/v1/packs/keygen", post(packs::keygen))
+        .route(
+            "/v1/packs/trust",
+            get(packs::list_trust).post(packs::add_trust),
+        )
+        .route(
+            "/v1/packs/trust/{fingerprint}",
+            axum::routing::delete(packs::remove_trust),
+        )
+        .route(
+            "/v1/packs/{name}/{version}",
+            axum::routing::delete(packs::delete),
+        )
+        .route(
+            "/v1/packs/{name}/{version}/knowledge/search",
+            get(packs::knowledge_search),
         )
         .route("/v1/mcp", get(mcp::overview))
         .route("/v1/mcp/servers", post(mcp::add_server))

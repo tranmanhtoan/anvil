@@ -102,3 +102,13 @@ pub struct KeygenResponse {
     pub fingerprint: String,
     pub public_key: String,
 }
+
+/// `POST /v1/packs/import`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct InstallResponse {
+    pub name: String,
+    pub version: String,
+    pub signer_fingerprint: String,
+    /// The signer was added to the trust list by this import (`--trust`).
+    pub newly_trusted: bool,
+}

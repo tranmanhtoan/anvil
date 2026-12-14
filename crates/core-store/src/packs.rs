@@ -21,6 +21,9 @@ pub struct TrustedKey {
     pub added_at: i64,
 }
 
+/// `(path, start_line, end_line, text)` of one exported chunk.
+pub type HumanChunk = (String, u32, u32, String);
+
 /// A skill toggle row.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct SkillToggle {
@@ -180,6 +183,38 @@ impl Store {
             )));
         }
         Ok(())
+    }
+
+    /// Human-authored, kept chunks of the project's newest `done` index run, as
+    /// `(path, start_line, end_line, text)`. `None` when the project has no finished run.
+    pub fn human_chunks_of_latest_run(
+        &self,
+        project_id: &str,
+    ) -> StoreResult<Option<Vec<HumanChunk>>> {
+        self.with_conn(|c| {
+            let run: Option<String> = c
+                .query_row(
+                    "SELECT id FROM knowledge_runs WHERE project_id = ?1 AND state = 'done'
+                     ORDER BY started_at DESC, rowid DESC LIMIT 1",
+                    params![project_id],
+                    |r| r.get(0),
+                )
+                .optional()?;
+            let Some(run) = run else {
+                return Ok(None);
+            };
+            let mut st = c.prepare(
+                "SELECT path, start_line, end_line, text FROM knowledge_chunks
+                 WHERE run_id = ?1 AND outcome = 'kept' AND provenance = 'human' AND text IS NOT NULL
+                 ORDER BY id",
+            )?;
+            let rows = st
+                .query_map(params![run], |r| {
+                    Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?))
+                })?
+                .collect::<Result<Vec<_>, _>>()?;
+            Ok(Some(rows))
+        })
     }
 
     pub fn add_trusted_key(&self, key: &TrustedKey) -> StoreResult<()> {
