@@ -17,6 +17,7 @@ anvil-local-harness = { path = "../local-harness" }
 anvil-mcp = { path = "../core-mcp" }
 anvil-protocol = { path = "../core-protocol" }
 anvil-spec = { path = "../core-spec" }
+anvil-context = { path = "../core-context" }
 anvil-store = { path = "../core-store" }
 anvil-worktree = { path = "../core-worktree" }
 anyhow.workspace = true

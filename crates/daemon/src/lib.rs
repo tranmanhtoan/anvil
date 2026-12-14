@@ -31,6 +31,7 @@ pub mod auth;
 mod failover;
 mod fork;
 pub mod installed;
+mod knowledge;
 pub mod mcp;
 mod specs;
 mod team;
@@ -59,6 +60,12 @@ pub struct AppState {
     pub mcp: Arc<mcp::McpHub>,
     /// Engines whose binary was found; refreshed in the background (see `installed`).
     pub installed_cache: installed::InstalledCache,
+    /// The daemon's data directory (holds `provenance.toml`).
+    pub data_dir: Arc<PathBuf>,
+    /// Test hook: replaces the git-and-ledger provenance source of knowledge index runs.
+    #[cfg(test)]
+    pub(crate) source_override:
+        Arc<std::sync::Mutex<Option<Arc<dyn anvil_context::provenance::ProvenanceSource>>>>,
 }
 
 impl AppState {
@@ -70,6 +77,7 @@ impl AppState {
         let token: Arc<str> = auth::load_or_create_token(data_dir)?.into();
         let store = Store::open(data_dir.join("anvil.db"))?;
         store.abandon_pending_approvals()?;
+        store.recover_running_knowledge_runs()?;
         let worktrees = WorktreeManager::new(data_dir);
         let adapters = Arc::new(AdapterRegistry::load_with_builtins(adapters_dir.as_ref())?);
         let (events_tx, _) = broadcast::channel(256);
@@ -91,6 +99,9 @@ impl AppState {
             spec_runs: Arc::default(),
             mcp: Arc::new(mcp::McpHub::new(data_dir)),
             installed_cache: installed::InstalledCache::default(),
+            data_dir: Arc::new(data_dir.to_path_buf()),
+            #[cfg(test)]
+            source_override: Arc::default(),
             terminal_shell: std::env::var("ANVIL_TERMINAL_SHELL")
                 .ok()
                 .filter(|s| !s.is_empty()),
@@ -153,6 +164,7 @@ impl From<StoreError> for ApiError {
             StoreError::NotFound(m) => Self::NotFound(m),
             StoreError::Conflict(m) => Self::Conflict(m),
             StoreError::Invalid(m) => Self::BadRequest(m),
+            e @ StoreError::NeedsReindex => Self::Conflict(e.to_string()),
             other => Self::Internal(other.to_string()),
         }
     }
@@ -258,6 +270,13 @@ pub fn build_router(state: AppState) -> Router {
         .route("/v1/specs/{id}/run-wave", post(specs::run_wave))
         .route("/v1/ask", post(ux::ask))
         .route("/v1/current", get(ux::current))
+        .route(
+            "/v1/projects/{id}/knowledge/index",
+            post(knowledge::start_index),
+        )
+        .route("/v1/projects/{id}/knowledge/audit", get(knowledge::audit))
+        .route("/v1/projects/{id}/knowledge/runs", get(knowledge::runs))
+        .route("/v1/projects/{id}/knowledge/search", get(knowledge::search))
         .route("/v1/team/engines", get(team::list_engines))
         .route(
             "/v1/team/roster/{engine}",

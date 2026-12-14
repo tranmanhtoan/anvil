@@ -229,6 +229,26 @@ pub(crate) async fn current(
     Ok(Json(CurrentResponse { project, session }))
 }
 
+/// Records the qualifying added lines of an applied patch in the AI line ledger. A failure is
+/// logged and never fails the apply; those lines then read as human.
+pub(crate) fn record_ledger(state: &AppState, session: &anvil_protocol::Session, patch: &[u8]) {
+    let lines = anvil_context::ledger::qualifying_line_hashes(&String::from_utf8_lossy(patch));
+    if lines.is_empty() {
+        return;
+    }
+    if let Err(e) = state.store.record_ledger(
+        &session.project_id,
+        Some(&session.id),
+        Some(&session.engine_id),
+        &lines,
+    ) {
+        tracing::warn!(
+            "could not record the AI line ledger for session {}: {e}",
+            session.id
+        );
+    }
+}
+
 /// Copies the session's changes into the user's working tree (uncommitted), then removes the
 /// worktree, its branch and its shadow store. The session becomes `done`.
 pub(crate) async fn apply_session(
@@ -267,6 +287,7 @@ pub(crate) async fn apply_session(
             )),
             other => other.into(),
         })?;
+    record_ledger(&state, &session, &patch);
     state.worktrees.remove(&root, &wt)?;
     let ev = state.store.append_event(
         &session.id,
