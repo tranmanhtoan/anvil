@@ -2,7 +2,7 @@
 
 use anvil_protocol::{
     EngineHealth, EngineStats, FailoverMode, FailoverRecord, FailureClass, HealthStatus,
-    RosterEntry, TaskType, TeamRole, TeamSettings, TeamSettingsPatch,
+    RosterEntry, TaskSummary, TaskType, TeamRole, TeamSettings, TeamSettingsPatch,
 };
 use rusqlite::{OptionalExtension, Transaction, TransactionBehavior, params};
 
@@ -374,6 +374,31 @@ impl Store {
         })
     }
 
+    /// Router input: results per engine and task type for rows finished at or after `since`.
+    /// Ordered by engine then task type.
+    pub fn engine_task_summary(&self, since: i64) -> StoreResult<Vec<TaskSummary>> {
+        self.with_conn(|c| {
+            let mut stmt = c.prepare(
+                "SELECT engine_id, task_type, SUM(outcome = 'done'), SUM(outcome = 'failed'),
+                        AVG(latency_ms), AVG(cost_usd)
+                 FROM engine_task_stats WHERE finished_at >= ?1
+                 GROUP BY engine_id, task_type ORDER BY engine_id, task_type",
+            )?;
+            let rows = stmt
+                .query_map(params![since], |r| {
+                    Ok(TaskSummary {
+                        engine_id: r.get(0)?,
+                        task_type: r.get(1)?,
+                        done: r.get::<_, i64>(2)?.max(0) as u64,
+                        failed: r.get::<_, i64>(3)?.max(0) as u64,
+                        mean_latency_ms: r.get(4)?,
+                        mean_cost_usd: r.get(5)?,
+                    })
+                })?
+                .collect::<Result<Vec<_>, _>>()?;
+            Ok(rows)
+        })
+    }
     /// Wipes all per-engine statistics (user request).
     pub fn clear_stats(&self) -> StoreResult<()> {
         self.with_conn(|c| {

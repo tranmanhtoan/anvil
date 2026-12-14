@@ -271,3 +271,28 @@ fn clear_stats_wipes_every_engine() {
     assert_eq!(s.engine_stats("a", 0).unwrap().done, 0);
     assert_eq!(s.engine_stats("b", 0).unwrap().failed, 0);
 }
+#[test]
+fn task_summary_groups_by_engine_and_type_inside_the_window() {
+    let s = Store::open_in_memory().unwrap();
+    let ins = |e: &str, t: TaskType, done: bool, lat: i64, cost: f64, at: i64| {
+        s.insert_stat(e, None, t, done, lat, cost, at).unwrap()
+    };
+    ins("a", TaskType::Test, true, 100, 0.5, NOW);
+    ins("a", TaskType::Test, true, 300, 0.0, NOW);
+    ins("a", TaskType::Test, false, 200, 0.1, NOW);
+    ins("a", TaskType::Code, true, 50, 0.0, NOW);
+    ins("b", TaskType::Test, false, 10, 0.0, NOW);
+    ins("a", TaskType::Test, true, 9_999, 9.0, NOW - 100); // before the cutoff
+    let rows = s.engine_task_summary(NOW - 10).unwrap();
+    assert_eq!(rows.len(), 3);
+    let a_test = rows
+        .iter()
+        .find(|r| r.engine_id == "a" && r.task_type == "test")
+        .unwrap();
+    assert_eq!((a_test.done, a_test.failed), (2, 1));
+    assert!((a_test.mean_latency_ms - 200.0).abs() < 1e-9);
+    assert!((a_test.mean_cost_usd - 0.2).abs() < 1e-9);
+    let b = rows.iter().find(|r| r.engine_id == "b").unwrap();
+    assert_eq!((b.done, b.failed), (0, 1));
+    assert!(s.engine_task_summary(NOW + 1).unwrap().is_empty());
+}
