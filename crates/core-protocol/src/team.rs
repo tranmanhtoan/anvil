@@ -186,6 +186,38 @@ pub struct EngineStats {
     pub cost_usd: f64,
 }
 
+/// One engine's results for one task type over a window (router input, read from SQLite).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct TaskSummary {
+    pub engine_id: String,
+    pub task_type: String,
+    pub done: u64,
+    pub failed: u64,
+    pub mean_latency_ms: f64,
+    pub mean_cost_usd: f64,
+}
+
+/// `POST /v1/route/suggest` body.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct RouteSuggestRequest {
+    pub prompt: String,
+    #[serde(default)]
+    pub has_image: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct RankedEngine {
+    pub engine_id: String,
+    pub score: f64,
+    pub reasons: Vec<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct RouteSuggestResponse {
+    pub task_type: TaskType,
+    pub ranked: Vec<RankedEngine>,
+}
+
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct EngineView {
     pub engine_id: String,

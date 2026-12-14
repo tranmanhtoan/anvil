@@ -10,6 +10,7 @@ pub mod health;
 mod mock_ext;
 pub mod ndjson;
 pub mod probe;
+pub mod router;
 mod rpc;
 pub mod task_type;
 
