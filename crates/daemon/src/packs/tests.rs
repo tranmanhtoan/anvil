@@ -9,18 +9,18 @@ use serde_json::json;
 
 use crate::test_support::{Fixture, client_with, make_token, serve};
 
-pub(super) fn skill_md(name: &str) -> String {
+pub(crate) fn skill_md(name: &str) -> String {
     format!("---\nname: {name}\ndescription: Does {name}\n---\nBody of {name}\n")
 }
 
-pub(super) struct Side {
+pub(crate) struct Side {
     pub fx: Fixture,
     pub base: String,
     pub http: reqwest::Client,
     pub project: String,
 }
 
-pub(super) async fn side() -> Side {
+pub(crate) async fn side() -> Side {
     let fx = Fixture::new(&[]);
     let (base, http, _) = serve(&fx.state).await;
     let project = fx

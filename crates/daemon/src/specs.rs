@@ -212,6 +212,9 @@ pub(crate) async fn run_wave(
             ))
         })?;
     let _guard = RunGuard::acquire(&state, format!("{}:{}", project.id, spec.id))?;
+    // One skill snapshot for the whole wave: every task session inherits it, so a toggle
+    // between two tasks cannot change the prompt prefix mid-wave.
+    let wave_skills = crate::packs_skills::live_skills(&state);
     sync_spec(
         &state,
         &project.id,
@@ -258,16 +261,17 @@ pub(crate) async fn run_wave(
                 state: state_now,
             };
             let started_at = Utc::now();
-            let created = crate::create_session(
-                State(state.clone()),
-                Json(CreateSessionRequest {
+            let created = crate::create_session_with(
+                &state,
+                CreateSessionRequest {
                     project_id: project.id.clone(),
                     engine_id: req.engine_id.clone(),
                     autonomy_tier: req.autonomy_tier,
                     budget_limit_usd: None,
                     route_prompt: None,
                     route_has_image: None,
-                }),
+                },
+                Some(&wave_skills),
             )
             .await;
             match created {
@@ -336,6 +340,13 @@ pub(crate) async fn run_wave(
             saved?;
             failed |= report.state == SpecWaveState::Blocked;
             runs.push(report);
+        }
+        #[cfg(test)]
+        {
+            let hook = state.wave_round_hook.lock().expect("wave hook").clone();
+            if let Some(hook) = hook {
+                hook(&state);
+            }
         }
         if !req.all || failed {
             break;

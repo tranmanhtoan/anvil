@@ -59,6 +59,7 @@ pub(crate) fn fork_core(
         budget_limit,
     )?;
 
+    crate::packs_skills::inherit_session_skills(state, &source.id, &child.id)?;
     let handoff = HandoffPacket {
         source_session_id: source.id.clone(),
         source_engine_id: source.engine_id.clone(),

@@ -25,6 +25,8 @@ pub struct LocalConfig {
     pub num_ctx: Option<u32>,
     pub limits: AgentLimits,
     pub idle_timeout: Duration,
+    /// The session's enabled pack skills (a snapshot taken when the session or wave started).
+    pub pack_skills: Vec<anvil_protocol::SkillSummary>,
 }
 
 impl Default for LocalConfig {
@@ -37,6 +39,7 @@ impl Default for LocalConfig {
             num_ctx: None,
             limits: AgentLimits::default(),
             idle_timeout: Duration::from_secs(300),
+            pack_skills: Vec::new(),
         }
     }
 }
@@ -108,7 +111,7 @@ impl EngineAdapter for LocalAdapter {
         let client = WireClient::new(endpoint)?;
 
         let map = self.maps.get(&input.worktree_path).await;
-        let prefix = StablePrefix::new(&map, tools::specs());
+        let prefix = StablePrefix::new(&map, tools::specs(), &self.cfg.pack_skills);
         let user_message = tail_message(&input.prompt, &git_status(&input.worktree_path).await);
         let env = ToolEnv {
             broker: self.broker.clone(),

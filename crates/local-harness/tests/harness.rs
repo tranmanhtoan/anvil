@@ -743,3 +743,36 @@ async fn prefix_bytes_are_identical_across_a_model_switch() {
     );
     assert_eq!(reqs[0]["tools"], reqs[2]["tools"], "tool schemas");
 }
+#[tokio::test]
+async fn pack_skills_are_in_the_system_prompt_and_stay_byte_stable_across_turns() {
+    let script = vec![
+        Step::call("finish_task", json!({"summary":"one"})),
+        Step::call("finish_task", json!({"summary":"two"})),
+        Step::call("finish_task", json!({"summary":"three"})),
+    ];
+    let r = rig(WireKind::Ollama, script).await;
+    let skill = |n: &str| anvil_protocol::SkillSummary {
+        name: n.into(),
+        description: format!("does {n}"),
+    };
+    let with = LocalAdapter::new(
+        r.broker.clone(),
+        LocalConfig {
+            pack_skills: vec![skill("zeta"), skill("alpha")],
+            ..r.cfg.clone()
+        },
+    );
+    // One adapter with a snapshot, two turns; then an adapter without skills.
+    with.run_turn(r.input(AutonomyTier::Medium)).await.unwrap();
+    with.run_turn(r.input(AutonomyTier::Medium)).await.unwrap();
+    r.run(AutonomyTier::Medium).await;
+    let reqs = r.requests();
+    let sys = |i: usize| reqs[i]["messages"][0].to_string();
+    assert!(sys(0).contains("# Skills\\n- alpha: does alpha\\n- zeta: does zeta"));
+    assert_eq!(sys(0), sys(1), "same snapshot, same bytes");
+    assert!(!sys(2).contains("# Skills"));
+    assert_eq!(
+        reqs[0]["tools"], reqs[2]["tools"],
+        "tool schemas never change"
+    );
+}

@@ -284,4 +284,4 @@ pub(crate) async fn knowledge_search(
 }
 
 #[cfg(test)]
-mod tests;
+pub(crate) mod tests;

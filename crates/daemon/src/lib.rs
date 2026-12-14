@@ -40,6 +40,7 @@ pub mod mcp;
 pub mod net;
 mod packs;
 mod packs_export;
+mod packs_skills;
 mod resources;
 mod specs;
 mod team;
@@ -50,6 +51,9 @@ mod tokens;
 mod turn;
 mod ui;
 mod ux;
+
+#[cfg(test)]
+pub(crate) type WaveHook = Arc<dyn Fn(&AppState) + Send + Sync>;
 
 #[derive(Clone)]
 pub struct AppState {
@@ -87,6 +91,9 @@ pub struct AppState {
     /// Test hook: replaces `LocalConfig::from_env()` for the `local` engine.
     #[cfg(test)]
     pub(crate) local_override: Arc<std::sync::Mutex<Option<anvil_local_harness::LocalConfig>>>,
+    /// Test hook: runs after each round of a spec wave, before the next round's sessions.
+    #[cfg(test)]
+    pub(crate) wave_round_hook: Arc<std::sync::Mutex<Option<WaveHook>>>,
     /// Test hook: replaces the git-and-ledger provenance source of knowledge index runs.
     #[cfg(test)]
     pub(crate) source_override:
@@ -137,6 +144,8 @@ impl AppState {
             #[cfg(test)]
             local_override: Arc::default(),
             #[cfg(test)]
+            wave_round_hook: Arc::default(),
+            #[cfg(test)]
             source_override: Arc::default(),
             terminal_shell: std::env::var("ANVIL_TERMINAL_SHELL")
                 .ok()
@@ -157,6 +166,16 @@ impl AppState {
         engine_id: &str,
         local_model: Option<String>,
     ) -> Result<Box<dyn EngineAdapter>, ApiError> {
+        self.build_adapter_with(engine_id, local_model, Vec::new())
+    }
+
+    /// Like `build_adapter`; `skills` reach only the `local` engine's system prompt.
+    fn build_adapter_with(
+        &self,
+        engine_id: &str,
+        local_model: Option<String>,
+        skills: Vec<anvil_protocol::SkillSummary>,
+    ) -> Result<Box<dyn EngineAdapter>, ApiError> {
         let manifest = self
             .adapters
             .get(engine_id)
@@ -174,9 +193,11 @@ impl AppState {
                 self.broker.clone(),
             ))),
             anvil_protocol::TransportKind::BuiltinLocal => {
+                let mut cfg = self.local_config(local_model);
+                cfg.pack_skills = skills;
                 Ok(Box::new(anvil_local_harness::LocalAdapter::new(
                     self.broker.clone(),
-                    self.local_config(local_model),
+                    cfg,
                 )))
             }
             anvil_protocol::TransportKind::NdjsonStdio => {
@@ -392,6 +413,10 @@ pub fn build_router(state: AppState) -> Router {
             "/v1/packs/{name}/{version}/knowledge/search",
             get(packs::knowledge_search),
         )
+        .route(
+            "/v1/packs/{name}/{version}/skills/{skill}",
+            axum::routing::put(packs_skills::toggle),
+        )
         .route("/v1/mcp", get(mcp::overview))
         .route("/v1/mcp/servers", post(mcp::add_server))
         .route(
@@ -595,6 +620,16 @@ async fn create_session(
     State(state): State<AppState>,
     Json(req): Json<CreateSessionRequest>,
 ) -> Result<(StatusCode, Json<anvil_protocol::Session>), ApiError> {
+    create_session_with(&state, req, None).await
+}
+
+/// Creates a session. `skills` is the wave's skill snapshot for a spec-wave task; `None` takes
+/// the live set of enabled pack skills. Either way the session keeps that snapshot for good.
+pub(crate) async fn create_session_with(
+    state: &AppState,
+    req: CreateSessionRequest,
+    skills: Option<&[anvil_protocol::SkillSummary]>,
+) -> Result<(StatusCode, Json<anvil_protocol::Session>), ApiError> {
     if state.adapters.get(&req.engine_id).is_none() {
         return Err(ApiError::BadRequest(format!(
             "unknown engine '{}'",
@@ -616,6 +651,13 @@ async fn create_session(
         req.autonomy_tier,
         req.budget_limit_usd,
     )?;
+    match skills {
+        Some(s) => packs_skills::save_session_skills(state, &session.id, s)?,
+        None => {
+            let live = packs_skills::live_skills(state);
+            packs_skills::save_session_skills(state, &session.id, &live)?;
+        }
+    }
     let init_ev = state.store.append_event(
         &session.id,
         EventKind::TurnComplete,

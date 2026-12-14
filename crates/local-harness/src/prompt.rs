@@ -11,6 +11,8 @@ use std::sync::{Arc, Mutex};
 
 use anvil_context::{RepoMapOptions, TrimOptions, build_repo_map, trim_output};
 
+use anvil_protocol::SkillSummary;
+
 use crate::wire::ToolSpec;
 
 /// Static on purpose: no dates, paths, usernames or model names.
@@ -36,8 +38,10 @@ pub struct StablePrefix {
 }
 
 impl StablePrefix {
-    pub fn new(repo_map: &str, tools: Vec<ToolSpec>) -> Self {
-        let system = if repo_map.trim().is_empty() {
+    /// `pack_skills` is the session's skill snapshot. With none, the bytes are the Phase 1
+    /// bytes; otherwise a `# Skills` block (sorted by name, one line each) follows the map.
+    pub fn new(repo_map: &str, tools: Vec<ToolSpec>, pack_skills: &[SkillSummary]) -> Self {
+        let mut system = if repo_map.trim().is_empty() {
             SYSTEM_PROMPT.to_string()
         } else {
             format!(
@@ -45,6 +49,14 @@ impl StablePrefix {
                 repo_map.trim_end()
             )
         };
+        if !pack_skills.is_empty() {
+            let mut sorted: Vec<&SkillSummary> = pack_skills.iter().collect();
+            sorted.sort_by(|a, b| a.name.cmp(&b.name));
+            system.push_str("\n\n# Skills");
+            for s in sorted {
+                system.push_str(&format!("\n- {}: {}", s.name, s.description));
+            }
+        }
         Self { system, tools }
     }
 }
@@ -124,12 +136,12 @@ mod tests {
 
     #[test]
     fn prefix_depends_only_on_map_and_tools_and_tail_holds_the_volatile_state() {
-        let a = StablePrefix::new("src/a.rs:\n  fn a()\n", vec![]);
-        let b = StablePrefix::new("src/a.rs:\n  fn a()\n", vec![]);
+        let a = StablePrefix::new("src/a.rs:\n  fn a()\n", vec![], &[]);
+        let b = StablePrefix::new("src/a.rs:\n  fn a()\n", vec![], &[]);
         assert_eq!(a.system, b.system);
         assert!(a.system.contains("# Repository map"));
         assert!(
-            !StablePrefix::new("", vec![])
+            !StablePrefix::new("", vec![], &[])
                 .system
                 .contains("Repository map")
         );
@@ -137,5 +149,44 @@ mod tests {
         assert!(tail.starts_with("fix it\n\n[current `git status --short`]\n M src/a.rs"));
         assert!(tail_message("x", "").ends_with("(clean)"));
         assert!(!a.system.contains("status"));
+    }
+
+    fn skill(name: &str, description: &str) -> SkillSummary {
+        SkillSummary {
+            name: name.into(),
+            description: description.into(),
+        }
+    }
+
+    #[test]
+    fn no_skills_gives_the_phase_1_bytes() {
+        let map = "src/a.rs:\n  fn a()\nsrc/b.rs:\n  fn b()\n";
+        let with_map = StablePrefix::new(map, vec![], &[]);
+        assert_eq!(
+            with_map.system,
+            include_str!("../tests/fixtures/prefix_phase1_map.txt")
+        );
+        let no_map = StablePrefix::new("", vec![], &[]);
+        assert_eq!(
+            no_map.system,
+            include_str!("../tests/fixtures/prefix_phase1_nomap.txt")
+        );
+    }
+
+    #[test]
+    fn skills_render_sorted_after_the_map_and_ignore_input_order() {
+        let a = [skill("zeta", "last"), skill("alpha", "first")];
+        let b = [skill("alpha", "first"), skill("zeta", "last")];
+        let one = StablePrefix::new("m.rs:\n  fn m()\n", vec![], &a);
+        let two = StablePrefix::new("m.rs:\n  fn m()\n", vec![], &b);
+        assert_eq!(one.system, two.system);
+        assert!(
+            one.system
+                .ends_with("m.rs:\n  fn m()\n\n# Skills\n- alpha: first\n- zeta: last"),
+            "{}",
+            one.system
+        );
+        let base = StablePrefix::new("m.rs:\n  fn m()\n", vec![], &[]);
+        assert!(one.system.starts_with(&base.system));
     }
 }

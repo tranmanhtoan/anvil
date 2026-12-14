@@ -111,14 +111,21 @@ impl AppState {
             .get(&session.engine_id)
             .is_some_and(|m| m.transport == TransportKind::BuiltinLocal);
         let chain = if is_local { load_chain(self) } else { None };
+        let skills = if is_local {
+            crate::packs_skills::session_skills(self, &session.id)
+        } else {
+            Vec::new()
+        };
         let Some(chain) = chain else {
-            return Ok((self.resolve_adapter(&session.engine_id)?, None));
+            let adapter = self.build_adapter_with(&session.engine_id, None, skills)?;
+            return Ok((adapter, None));
         };
         let snap = snapshot(self).await;
         let picked = self
             .device
             .select(&snap, &chain, hold_s(self), unix_now(), new_wave);
-        let adapter = self.build_adapter(&session.engine_id, Some(picked.model.clone()))?;
+        let adapter =
+            self.build_adapter_with(&session.engine_id, Some(picked.model.clone()), skills)?;
         Ok((adapter, Some(picked)))
     }
 }
