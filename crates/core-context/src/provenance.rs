@@ -19,7 +19,7 @@ pub const AI_LINE_RATIO: f64 = 0.5;
 pub const BLAME_MAX_LINES: usize = 5_000;
 
 const ZERO_SHA: &str = "0000000000000000000000000000000000000000";
-const BUILTIN_EMAIL: &str = r"^(noreply@anthropic\.com|codex@openai\.com|noreply@openai\.com|aider@aider\.chat|[0-9]*\+?(copilot|claude|codex)[a-z0-9-]*(\[bot\])?@users\.noreply\.github\.com)$";
+const BUILTIN_EMAIL: &str = r"^(agent@anvil\.invalid|noreply@anthropic\.com|codex@openai\.com|noreply@openai\.com|aider@aider\.chat|[0-9]*\+?(copilot|claude|codex)[a-z0-9-]*(\[bot\])?@users\.noreply\.github\.com)$";
 
 static TRAILER: LazyLock<Regex> = LazyLock::new(|| {
     Regex::new(r"(?im)^(co-authored-by|generated-by|assisted-by):\s*[^<\n]*<([^>\n]+)>\s*$")

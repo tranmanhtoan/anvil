@@ -42,9 +42,9 @@ pub enum FleetCmd {
     },
     /// List registered instances
     List,
-    /// Forget an instance and delete its stored token
+    /// Forget an instance and delete its stored token (by id or name)
     Remove { id: String },
-    /// Reach an instance and show its health, resources and sessions
+    /// Reach an instance and show its health, resources and sessions (by id or name)
     Status { id: String },
 }
 
@@ -92,6 +92,24 @@ pub fn read_fleet_token(
         bail!("no fleet token: pipe it with --token-stdin or set {FLEET_TOKEN_ENV}");
     }
     Ok(token)
+}
+
+/// Resolves `key` to an instance id, matching the id first and then the (unique) name.
+pub fn resolve_instance(r: &FleetInstancesResponse, key: &str) -> anyhow::Result<String> {
+    r.instances
+        .iter()
+        .find(|i| i.id == key)
+        .or_else(|| r.instances.iter().find(|i| i.name == key))
+        .map(|i| i.id.clone())
+        .ok_or_else(|| {
+            anyhow::anyhow!("no fleet instance with id or name '{key}'; see `anvil fleet list`")
+        })
+}
+
+async fn resolve(client: &reqwest::Client, base: &str, key: &str) -> anyhow::Result<String> {
+    let r: FleetInstancesResponse =
+        send_json(client.get(format!("{base}/v1/fleet/instances"))).await?;
+    resolve_instance(&r, key)
 }
 
 pub fn format_instances(r: &FleetInstancesResponse) -> String {
@@ -222,10 +240,12 @@ pub async fn run_fleet(
             print!("{}", format_instances(&r));
         }
         FleetCmd::Remove { id } => {
+            let id = resolve(client, base, &id).await?;
             delete(client, format!("{base}/v1/fleet/instances/{id}")).await?;
             println!("removed {id}");
         }
         FleetCmd::Status { id } => {
+            let id = resolve(client, base, &id).await?;
             let s: FleetStatus =
                 send_json(client.get(format!("{base}/v1/fleet/instances/{id}/status"))).await?;
             if args.json {

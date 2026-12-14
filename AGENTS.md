@@ -127,3 +127,4 @@ cargo run -p anvil-cli -- --data-dir .anvil-dev adapters
    - Checkboxes in `docs/PLAN.md` and `.kiro/specs/phase1-core/tasks.md`
    - Current progress, test count, and "Next Task" in `docs/PROGRESS.md`
 5. **Commit cleanly:** Use Conventional Commits (`feat:`, `fix:`, `docs:`, `refactor:`, `test:`) and push to `origin/main` so work syncs seamlessly between Windows and macOS.
+6. **Mark agent-authored commits:** End every commit message you write with the trailer `Assisted-by: <agent name> <agent@anvil.invalid>` (e.g. `Assisted-by: Kiro <agent@anvil.invalid>`). The knowledge index labels those lines AI-authored and keeps them out of retrieval by default.

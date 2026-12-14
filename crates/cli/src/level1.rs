@@ -156,6 +156,12 @@ pub async fn ask(
             anyhow::bail!("approval watcher stopped unexpectedly");
         }
     };
+    if let Some(f) = &r.turn.failover {
+        println!(
+            "{} failed ({}), so {} took over. See `anvil team failovers`.",
+            f.from_engine, f.reason, f.to_engine
+        );
+    }
     if r.created_session {
         println!(
             "Started a new session in {} with {} (autonomy: {}).",

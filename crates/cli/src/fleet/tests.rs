@@ -173,6 +173,10 @@ async fn token_and_fleet_commands_against_a_daemon() {
     assert_eq!(r.instances.len(), 1);
     assert!(format_instances(&r).contains("self"));
     let id = r.instances[0].id.clone();
+    assert_eq!(resolve_instance(&r, &id).unwrap(), id);
+    assert_eq!(resolve_instance(&r, "self").unwrap(), id);
+    let err = resolve_instance(&r, "nope").unwrap_err().to_string();
+    assert!(err.contains("nope") && err.contains("fleet list"), "{err}");
     // the remote is this daemon with a wrong token: reachable (health is open) and no sessions
     let st: anvil_protocol::FleetStatus =
         send_json(client.get(format!("{base}/v1/fleet/instances/{id}/status")))
@@ -183,7 +187,8 @@ async fn token_and_fleet_commands_against_a_daemon() {
     run_fleet(
         &client,
         &base,
-        fleet_args(FleetCmd::Remove { id }),
+        // by name: the CLI resolves it to the id
+        fleet_args(FleetCmd::Remove { id: "self".into() }),
         &mut "".as_bytes(),
     )
     .await

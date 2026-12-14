@@ -88,7 +88,16 @@ fn commit_classification_by_email_only() {
         "x\n\nGenerated-By: Claude Code",
         None,
     );
+    // the vendor-neutral marker from AGENTS.md (.invalid never delivers mail)
+    commit(
+        d.path(),
+        "g.txt",
+        "anvil marker\n",
+        "x\n\nAssisted-by: Kiro <agent@anvil.invalid>",
+        None,
+    );
     let r = d.path();
+    assert_eq!(first_line_ai(r, "g.txt"), Some(true));
     assert_eq!(first_line_ai(r, "h.txt"), Some(false));
     assert_eq!(first_line_ai(r, "a.txt"), Some(true));
     assert_eq!(first_line_ai(r, "b.txt"), Some(false));
