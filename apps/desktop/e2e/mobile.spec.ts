@@ -52,7 +52,8 @@ test('a phone shows five labelled tabs that navigate, a desktop shows none', asy
   await login(page, tokenOf('ui'))
   const bar = page.getByRole('tablist', { name: 'Sections' })
   await expect(bar.getByRole('tab')).toHaveCount(5)
-  const headings: Record<string, string> = { Today: 'Inbox', Tasks: 'Specs', Knowledge: 'Knowledge', More: 'More' }
+  // No project exists yet in this daemon, so Tasks shows the Specs empty state instead of its heading.
+  const headings: Record<string, string> = { Today: 'Inbox', Knowledge: 'Knowledge', More: 'More' }
   for (const name of TABS) {
     const tab = bar.getByRole('tab', { name })
     await expect(tab).toBeVisible()
@@ -61,6 +62,7 @@ test('a phone shows five labelled tabs that navigate, a desktop shows none', asy
     await expect(tab).toHaveAttribute('aria-selected', 'true')
     const h = headings[name]
     if (h) await expect(page.getByRole('heading', { name: h, exact: true })).toBeVisible()
+    if (name === 'Tasks') await expect(page.getByText('No project yet.', { exact: false })).toBeVisible()
   }
   await bar.getByRole('tab', { name: 'More' }).click()
   await page.getByRole('button', { name: /Team/ }).click()

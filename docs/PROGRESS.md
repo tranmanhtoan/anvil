@@ -6,14 +6,61 @@
 ---
 
 ## Current Snapshot
-- **Last Updated:** 2026-12-11
+- **Last Updated:** 2026-12-14
 - **Repository:** `https://github.com/tranmanhtoan/anvil` (Private, branch `main`)
 - **Phase 1 MVP Progress:** **~95%** (Phase 1 code complete except the Rovo `http_sse` runner; real-model validation and packaging pending)
 - **Overall 100x Roadmap Progress:** **~8–10%**
-- **Verified Test Baseline:** `cargo test --workspace` → **488 Rust tests passed, 0 failed, 0 warnings; `cargo fmt --check`, `cargo clippy -D warnings`, `cargo build --workspace` clean; `pnpm test` 46/46** (macOS, Rust 1.100.1)
+- **Verified Test Baseline:** `cargo test --workspace` → **488 Rust tests passed, 0 failed, 0 warnings; `cargo fmt --check`, `cargo clippy -D warnings`, `cargo build --workspace` clean; `pnpm typecheck` clean, `pnpm test` 46/46, `pnpm e2e` 11/11** (macOS, Rust 1.100.1)
 
-- **Phase 2 (Team Intelligence), spec `.kiro/specs/phase2-team-intelligence/`:** Waves 0-6 (foundation, team failover, knowledge audit, device tiering, fleet and mobile UI, brain pack, capability router) and the docs task 7.1 are implemented and ticked in `tasks.md`; all 9 spec-review findings are resolved. Wave 7 task 7.2 (full verification gate) passed on 2026-12-12 (`pnpm e2e` not run in this gate). **Next task: Phase 2b** (Verification-Driven Cascade Router) or the real-engine validation items below. TLS spike passed with the `ring` provider (`cargo tree -i aws-lc-rs` is empty).
+- **Phase 2 (Team Intelligence), spec `.kiro/specs/phase2-team-intelligence/`:** Waves 0-7 are implemented and ticked in `tasks.md`; all 9 spec-review findings are resolved. Task 7.2 (full verification gate) passed on 2026-12-14: fmt, clippy `-D warnings`, 488 Rust tests, `cargo build`, `pnpm typecheck`, `pnpm test` 46/46 and `pnpm e2e` 11/11 (after one `vite build` of the web UI into `dist/`, which `mobile.spec.ts` serves). The AC 1-38 mapping and module-size exceptions are in "Phase 2 verification gate" below. **Next task: Phase 2b** (Verification-Driven Cascade Router) or the real-engine validation items below. TLS uses the `ring` provider (`cargo tree -i aws-lc-rs` is empty).
 ---
+
+## Phase 2 verification gate (task 7.2, 2026-12-14)
+AC to test mapping (requirements.md "Acceptance Criteria"; every test listed passes):
+| AC | Tests |
+| :-: | :-- |
+| 1 | `core-store/src/tests_p2.rs`: `fresh_db_reaches_version_13`, `phase1_db_upgrades_with_rows_unchanged` |
+| 2 | `daemon/src/team/route_tests.rs`: `roster_rules_return_200_404_400_and_409`; `core-store/src/team/tests.rs`: `only_one_lead_and_repeating_the_lead_is_fine` |
+| 3 | `daemon/src/team/tests.rs`: `three_failures_mark_the_engine_down`, `budget_refusals_and_user_errors_record_nothing` |
+| 4 | `daemon/src/team/tests.rs`: `a_rate_limit_failure_marks_the_engine_down_at_once`; `core-broker/src/team/health.rs`: `quota_goes_down_at_once_until_the_reset_or_by_backoff` |
+| 5 | `daemon/src/failover/tests.rs`: `a_quota_failure_forks_to_a_different_vendor_and_reruns_the_prompt_once` |
+| 6 | `daemon/src/failover/tests.rs`: `same_vendor_or_no_deputy_leaves_the_session_failed_with_an_attention_event` |
+| 7 | `daemon/src/failover/tests.rs`: `the_default_depth_allows_one_hop_and_a_nested_failure_returns_the_original_error`, `deeper_chains_never_return_to_a_tried_engine`, `the_http_error_body_carries_the_original_error_and_the_failover_attempt` |
+| 8 | `daemon/src/team/route_tests.rs`: `engines_list_has_roster_stats_and_a_derived_probation`; `core-store/src/team/tests.rs`: `stats_ignore_rows_before_the_window`, `p95_uses_nearest_rank_and_an_empty_window_is_zero` |
+| 9 | `daemon/tests/no_credentials.rs`: `a_failover_run_leaves_no_credential_marker_anywhere` |
+| 10 | `core-context/src/index.rs`: `the_ac10_fixture_matches_the_hand_computed_report` |
+| 11 | `core-context/src/index.rs`: `ledger_evidence_labels_an_uncommitted_chunk_as_ai`; `daemon/src/knowledge/tests.rs`: `applied_session_lines_become_ledger_evidence`; `core-context/src/ledger.rs`: `only_substantial_added_lines_are_recorded` |
+| 12 | `core-store/src/knowledge/tests.rs`: `search_is_human_only_unless_the_run_included_ai` |
+| 13 | `daemon/src/knowledge/tests.rs`: `index_runs_to_done_and_leaves_git_untouched` |
+| 14 | `local-harness/src/device/tier.rs`: `acceptance_examples` |
+| 15 | `local-harness/src/device/chain.rs`: `validation_rules`; `daemon/src/device/tests.rs`: `put_chain_validates_and_persists_across_restart` |
+| 16 | `local-harness/src/device/chain.rs`: `low_battery_selects_small`, `upgrade_needs_hold_and_new_wave_and_flap_restarts`; `daemon/src/device/tests.rs`: `a_new_session_upgrades_at_once_because_state_is_device_wide` |
+| 17 | `local-harness/tests/harness.rs`: `prefix_bytes_are_identical_across_a_model_switch` |
+| 18 | `daemon/tests/bind_guard.rs`: `non_loopback_bind_without_tls_or_flag_exits_with_the_message` |
+| 19 | `daemon/src/auth/route_tests.rs`: `viewer_reads_allowlisted_routes_and_is_refused_everything_else`, `adapters_response_has_names_but_no_env_values` |
+| 20 | `daemon/src/fleet_proxy/tests.rs`: `proxy_does_approve_diff_rewind_and_logs`, `proxy_replaces_credentials_and_filters_the_query` |
+| 21 | `apps/desktop/e2e/mobile.spec.ts`: all three tests (phone tabs, viewer vs admin, fleet flow) |
+| 22 | `core-spec/src/pack/install_tests.rs`: `export_then_import_reproduces_files_byte_for_byte`, `each_tamper_case_is_rejected_and_leaves_no_residue`; `cli/src/pack/tests.rs`: `export_then_import_across_two_data_dirs` |
+| 23 | `daemon/src/packs_skills/tests.rs`: `disabling_reaches_the_next_session_and_not_a_running_one`, `tasks_of_one_wave_share_the_wave_snapshot` |
+| 24 | `daemon/src/packs/tests.rs`: `exports_hold_no_ai_chunk_and_no_env_value`; `daemon/src/packs_repo/tests.rs`: `pack_adapters_are_inactive_until_confirmed_and_load_after_a_restart`, `enabling_a_built_in_id_or_an_unknown_id_fails` |
+| 25 | `core-adapters/src/router.rs`: `nine_of_ten_beats_two_of_ten_with_the_exact_format`, `no_history_follows_the_role_prior`, `multimodal_tasks_need_the_role_or_the_capability`; `daemon/src/route/tests.rs`: `suggest_ranks_the_better_track_record_first_with_reasons` |
+| 26 | `daemon/src/route/tests.rs`: `auto_picks_the_top_engine_and_other_ids_are_untouched`, `auto_without_a_prompt_ranks_for_other_and_an_image_needs_multimodal`; `core-adapters/src/router.rs`: `sources_contain_no_network_symbols` |
+| 27 | The gate run itself: `cargo test --workspace` 488 passed, 0 warnings; clippy `-D warnings` clean |
+| 28 | `daemon/src/ui/tests.rs`: `static_ui_needs_no_token_and_the_api_still_does`; `daemon/src/auth/route_tests.rs`: `query_token_works_only_for_get_on_streams` |
+| 29 | `daemon/src/net/tests.rs`: `mcp_base_url_derivation`; `daemon/src/ui/tests.rs`: `mcp_gateway_answers_loopback_peers_only`; `daemon/tests/bind_guard.rs` |
+| 30 | `daemon/src/fleet_proxy/tests.rs`: `traversal_is_refused_before_any_network_io`, `redirects_are_not_followed_and_remote_statuses_pass_through`, `query_keeps_level_limit_since_and_drops_the_rest` |
+| 31 | `core-spec/src/pack/install_tests.rs`: `a_tampered_file_with_trust_leaves_trusted_keys_empty`; `core-spec/src/pack/archive.rs`: `repeated_and_case_folded_paths_are_rejected`, `unexpected_top_level_names_are_rejected`, `pax_global_header_is_rejected` |
+| 32 | `core-spec/src/pack/knowledge.rs`: `each_bad_shape_names_its_line`, `size_and_line_caps_apply`; `core-spec/src/pack/install_tests.rs`: `a_bad_knowledge_index_rejects_the_pack`; `daemon/src/packs/tests.rs`: `export_to_import_across_two_daemons_with_trust_and_search` |
+| 33 | `core-spec/src/pack/apply_tests.rs` (all five); `daemon/src/packs_repo/tests.rs`: `apply_writes_the_mapped_files_and_runs_no_git`, `a_differing_file_gives_409_with_the_list_and_force_overwrites` |
+| 34 | `daemon/src/failover/tests.rs`: `a_local_engine_fails_over_to_the_cloud_only_when_allowed`; `core-broker/src/team/pick.rs`: `a_failing_local_engine_never_picks_cloud_unless_allowed` |
+| 35 | `core-adapters/src/classify.rs`: `bare_numbers_and_disk_quota_stay_transient`, `one_positive_case_per_rule`; `core-adapters/src/task_type.rs`: `near_misses_resolve_to_other` |
+| 36 | `core-broker/src/team/health.rs`: `expired_down_is_probation_and_recovers_or_doubles`; `daemon/src/team/tests.rs`: `an_exhausted_quota_window_on_a_successful_turn_marks_the_engine_down_until_the_reset` |
+| 37 | `core-store/src/knowledge/tests.rs`: `engine_stats_stays_fast_during_a_large_insert` |
+| 38 | `core-protocol/src/adapter.rs`: `vendor_defaults_to_id_and_team_table_is_optional`, `unknown_top_level_key_is_ignored_but_unknown_team_key_is_rejected` |
+
+Module size: `core-store/src/knowledge.rs` (820 lines), `core-context/src/provenance.rs` (507) and `cli/src/pack.rs` (503) were split (row helpers to `knowledge/rows.rs`, tests to `knowledge/tests.rs` and `provenance/tests.rs`, clap types to `pack/args.rs`); all three are now under 400. Recorded exceptions, kept whole because each is one cohesive unit: `core-store/src/team.rs` (460 lines, the team tables' queries), `core-protocol/src/team.rs` (405, wire types), `core-store/src/packs.rs` (403), and the test files `daemon/src/fleet_proxy/tests.rs` (504), `daemon/src/failover/tests.rs` (485), `daemon/src/packs/tests.rs` (464), `core-spec/src/pack/install_tests.rs` (407).
+
+E2E note: `mobile.spec.ts` serves `apps/desktop/dist`, so run `pnpm exec vite build` before `pnpm e2e` when the UI changed. Its phone-tab test now expects the Specs empty state on the Tasks tab (the UI daemon has no project at that point). One run of `flow.spec.ts` › "approves a gated tool call" timed out once waiting for the prompt box and passed on the rerun; watch for flakiness.
 
 ## Milestone Status
 | Milestone | Status | Completion | Key Artifacts |
