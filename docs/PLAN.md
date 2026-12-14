@@ -115,7 +115,7 @@ Detailed task DAG with tests: [`tasks.md`](../.kiro/specs/phase2-team-intelligen
 - [x] **Wave 4 Remote Fleet + phone access:** TLS/bind policy, scoped tokens, static UI, fleet proxy, mobile layout.
 - [x] **Wave 5 Brain Pack:** signed `.anvilpack` export/import/apply, skills, `anvil pack`.
 - [x] **Wave 6 Capability Router:** `POST /v1/route/suggest`, `engine_id: auto`, `anvil team route`.
-- [ ] **Wave 7 Docs and release gate:** docs done (7.1); full verification gate (7.2) pending.
+- [x] **Wave 7 Docs and release gate:** docs (7.1) and full verification gate (7.2) done.
 
 ## Phase 2b: Verification & Local-Frontier Synergy (Post-MVP)
 - [ ] **Verification-Driven Cascade Router + `ask_oracle` MCP tool:** Local drafts first → deterministic lint/typecheck/test gate → auto-escalate to Frontier (with compressed AST diff + failing trace) only on 2× gate failure.
