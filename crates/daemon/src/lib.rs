@@ -30,16 +30,23 @@ use tokio_stream::wrappers::BroadcastStream;
 pub mod auth;
 mod device;
 mod failover;
+mod fleet;
+mod fleet_proxy;
 mod fork;
 pub mod installed;
 mod knowledge;
+pub mod logs;
 pub mod mcp;
+pub mod net;
+mod resources;
 mod specs;
 mod team;
 mod terminal;
 #[cfg(test)]
 mod test_support;
+mod tokens;
 mod turn;
+mod ui;
 mod ux;
 
 #[derive(Clone)]
@@ -66,6 +73,15 @@ pub struct AppState {
     /// Device probe, model selection state and the model catalog (see `device`).
     pub device: Arc<anvil_local_harness::device::DeviceService>,
     pub catalog: Arc<anvil_local_harness::device::Catalog>,
+    /// Built web UI served without a token (`--ui-dir`); `None` serves no static files.
+    pub ui_dir: Option<Arc<PathBuf>>,
+    /// Treat a request with no peer address as loopback for `/mcp/{key}`. True only for
+    /// in-process test servers; `anvild` serves with connect info and leaves it false.
+    pub trust_unknown_peer: bool,
+    /// Ring buffer and live feed behind `GET /v1/logs/stream`.
+    pub logs: Arc<logs::LogHub>,
+    meter: Arc<resources::ResourceMeter>,
+    fleet_tokens: Arc<fleet::FleetTokens>,
     /// Test hook: replaces `LocalConfig::from_env()` for the `local` engine.
     #[cfg(test)]
     pub(crate) local_override: Arc<std::sync::Mutex<Option<anvil_local_harness::LocalConfig>>>,
@@ -111,6 +127,11 @@ impl AppState {
                 device::probe_from_env(),
             )),
             catalog: Arc::new(anvil_local_harness::device::Catalog::load(data_dir)),
+            ui_dir: None,
+            trust_unknown_peer: cfg!(test),
+            logs: Arc::default(),
+            meter: Arc::default(),
+            fleet_tokens: Arc::new(fleet::FleetTokens::new(data_dir)),
             #[cfg(test)]
             local_override: Arc::default(),
             #[cfg(test)]
@@ -257,7 +278,7 @@ impl IntoResponse for ApiError {
 }
 
 pub fn build_router(state: AppState) -> Router {
-    Router::new()
+    let app = Router::new()
         .route("/v1/health", get(health))
         .route("/v1/adapters", get(list_adapters))
         .route("/v1/adapters/health", get(adapters_health))
@@ -314,6 +335,27 @@ pub fn build_router(state: AppState) -> Router {
             "/v1/team/settings",
             get(team::get_settings).put(team::put_settings),
         )
+        .route("/v1/auth/whoami", get(tokens::whoami))
+        .route("/v1/auth/tokens", post(tokens::create).get(tokens::list))
+        .route(
+            "/v1/auth/tokens/{id}",
+            axum::routing::delete(tokens::revoke),
+        )
+        .route("/v1/resources", get(resources::get_resources))
+        .route("/v1/logs/stream", get(logs::stream_logs))
+        .route(
+            "/v1/fleet/instances",
+            post(fleet::create_instance).get(fleet::list_instances),
+        )
+        .route(
+            "/v1/fleet/instances/{id}",
+            axum::routing::delete(fleet::delete_instance),
+        )
+        .route("/v1/fleet/instances/{id}/status", get(fleet::status))
+        .route(
+            "/v1/fleet/{id}/proxy/{*path}",
+            axum::routing::any(fleet_proxy::proxy),
+        )
         .route("/v1/mcp", get(mcp::overview))
         .route("/v1/mcp/servers", post(mcp::add_server))
         .route(
@@ -333,9 +375,16 @@ pub fn build_router(state: AppState) -> Router {
         .route(
             "/.well-known/{*rest}",
             get(|| async { StatusCode::NOT_FOUND }),
-        )
-        // Outermost, so CORS preflights are answered before the token check.
-        .layer(auth::cors_layer(&state.cors_origins))
+        );
+    // The UI fallback is attached after the token layer, so `GET /` needs no token and gets
+    // no `MatchedPath`. Without `--ui-dir` the router is unchanged from Phase 1.
+    let app = if state.ui_dir.is_some() {
+        app.fallback(ui::serve)
+    } else {
+        app
+    };
+    // Outermost, so CORS preflights are answered before the token check.
+    app.layer(auth::cors_layer(&state.cors_origins))
         .with_state(state)
 }
 

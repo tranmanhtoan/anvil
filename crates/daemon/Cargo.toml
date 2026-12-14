@@ -22,10 +22,17 @@ anvil-store = { path = "../core-store" }
 anvil-worktree = { path = "../core-worktree" }
 anyhow.workspace = true
 axum.workspace = true
+axum-server.workspace = true
 chrono.workspace = true
 clap.workspace = true
 futures-util.workspace = true
 regex.workspace = true
+reqwest.workspace = true
+rustls.workspace = true
+sha2 = "0.10"
+sysinfo = { version = "0.36.1", default-features = false, features = ["system"] }
+tower = { version = "0.5", features = ["util"] }
+url = "2"
 portable-pty = "0.9"
 async-trait.workspace = true
 serde.workspace = true
@@ -40,8 +47,5 @@ uuid.workspace = true
 [dev-dependencies]
 rusqlite.workspace = true
 tokio-tungstenite = "0.30"
-reqwest.workspace = true
 tempfile.workspace = true
-axum-server.workspace = true
-rustls.workspace = true
 rcgen.workspace = true

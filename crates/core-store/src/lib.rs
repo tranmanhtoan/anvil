@@ -10,9 +10,12 @@ use rusqlite::{Connection, OptionalExtension, params};
 use serde_json::Value;
 use thiserror::Error;
 use uuid::Uuid;
+mod fleet;
 mod knowledge;
 mod migrations_p2;
 mod team;
+mod tokens;
+pub use fleet::FleetRow;
 pub use knowledge::{BATCH_SIZE, KEEP_RUNS, LEDGER_CAP, RunSummary, fts_query};
 #[cfg(test)]
 mod tests_p2;

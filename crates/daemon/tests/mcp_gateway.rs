@@ -121,7 +121,9 @@ async fn every_gateway_call_waits_for_approval_unless_always_allowed() {
     state.mcp.set_base_url(base.clone());
     let hub = state.mcp.clone();
     let store = state.store.clone();
-    tokio::spawn(async move { axum::serve(listener, build_router(state)).await.unwrap() });
+    // As `anvild` serves: with the peer address, which the `/mcp/{key}` loopback guard reads.
+    let app = build_router(state).into_make_service_with_connect_info::<std::net::SocketAddr>();
+    tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
     let api = client(&token);
 
     let overview: Value = api

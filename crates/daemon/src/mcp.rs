@@ -13,7 +13,7 @@ use async_trait::async_trait;
 use axum::Json;
 use axum::body::Bytes;
 use axum::extract::{Path as AxumPath, State};
-use axum::http::{HeaderMap, StatusCode};
+use axum::http::StatusCode;
 use axum::response::{IntoResponse, Response};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
@@ -116,6 +116,19 @@ impl McpHub {
             .find(|s| s.name == name)
             .cloned()
             .ok_or_else(|| ApiError::NotFound(format!("no MCP server called '{name}'")))
+    }
+
+    /// Registers a gateway key without a configured server (tests of the HTTP guard only).
+    #[cfg(test)]
+    pub(crate) fn insert_test_turn(&self, key: &str, session_id: &str) {
+        self.turns.lock().expect("lock").insert(
+            key.into(),
+            Turn {
+                session_id: session_id.into(),
+                tier: AutonomyTier::Low,
+                cwd: PathBuf::from("."),
+            },
+        );
     }
 
     /// Opens the gateway for one turn. `None` when no server is configured. The key is
@@ -265,9 +278,13 @@ impl Authorizer for BrokerAuth {
 pub(crate) async fn endpoint(
     State(state): State<AppState>,
     AxumPath(key): AxumPath<String>,
-    headers: HeaderMap,
+    parts: axum::http::request::Parts,
     body: Bytes,
 ) -> Response {
+    if !from_loopback(&state, &parts) {
+        return StatusCode::NOT_FOUND.into_response();
+    }
+    let headers = parts.headers;
     if headers.contains_key("origin") {
         return StatusCode::FORBIDDEN.into_response();
     }
@@ -319,8 +336,23 @@ pub(crate) async fn endpoint(
 }
 
 /// `GET /mcp/{key}`: no server-initiated stream.
-pub(crate) async fn endpoint_get() -> StatusCode {
+pub(crate) async fn endpoint_get(
+    State(state): State<AppState>,
+    parts: axum::http::request::Parts,
+) -> StatusCode {
+    if !from_loopback(&state, &parts) {
+        return StatusCode::NOT_FOUND;
+    }
     StatusCode::METHOD_NOT_ALLOWED
+}
+
+/// The gateway answers only local engines: a non-loopback bind must not expose it.
+fn from_loopback(state: &AppState, parts: &axum::http::request::Parts) -> bool {
+    let peer = parts
+        .extensions
+        .get::<axum::extract::ConnectInfo<std::net::SocketAddr>>()
+        .map(|c| c.0);
+    crate::auth::is_loopback_peer(peer, state.trust_unknown_peer)
 }
 
 pub(crate) async fn overview(State(state): State<AppState>) -> Json<McpOverview> {

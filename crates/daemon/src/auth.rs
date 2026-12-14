@@ -6,7 +6,7 @@
 use std::io::Write;
 use std::path::Path;
 
-use axum::extract::{Request, State};
+use axum::extract::{MatchedPath, Request, State};
 use axum::http::{HeaderValue, Method, StatusCode, header};
 use axum::middleware::Next;
 use axum::response::{IntoResponse, Response};
@@ -65,48 +65,203 @@ pub fn cors_layer(origins: &[String]) -> CorsLayer {
         .allow_headers([header::AUTHORIZATION, header::CONTENT_TYPE])
 }
 
-fn constant_time_eq(a: &[u8], b: &[u8]) -> bool {
+pub(crate) fn constant_time_eq(a: &[u8], b: &[u8]) -> bool {
     a.len() == b.len() && a.iter().zip(b).fold(0u8, |acc, (x, y)| acc | (x ^ y)) == 0
 }
 
-fn presented_token(req: &Request) -> Option<&str> {
-    if let Some(t) = req
-        .headers()
+/// Who a request is acting as. `Admin` is the root `daemon.token` or an admin API token.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Principal {
+    Admin,
+    Viewer,
+}
+
+/// How the viewer gate treats a route pattern.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum RouteClass {
+    /// `GET`/`HEAD` allowed for a viewer; every other method needs an admin.
+    ViewerOk,
+    AdminOnly,
+    /// Outside bearer auth (`/mcp/{key}` has its own key, `/.well-known`).
+    Public,
+}
+
+use RouteClass::{AdminOnly, Public, ViewerOk};
+
+/// Every route pattern registered in `build_router`. A pattern missing here is `AdminOnly`.
+/// A source-scan test keeps this table and the router in step.
+pub(crate) const ROUTES: &[(&str, RouteClass)] = &[
+    ("/v1/health", ViewerOk),
+    ("/v1/adapters", ViewerOk),
+    ("/v1/adapters/health", AdminOnly),
+    ("/v1/preflight", AdminOnly),
+    ("/v1/state", ViewerOk),
+    ("/v1/stream", ViewerOk),
+    ("/v1/approvals", ViewerOk),
+    ("/v1/approvals/{id}/resolve", AdminOnly),
+    ("/v1/projects", ViewerOk),
+    ("/v1/projects/open", AdminOnly),
+    ("/v1/projects/{id}", AdminOnly),
+    ("/v1/sessions", ViewerOk),
+    ("/v1/sessions/{id}/events", ViewerOk),
+    ("/v1/sessions/{id}/turn", AdminOnly),
+    ("/v1/sessions/{id}/rewind", AdminOnly),
+    ("/v1/sessions/{id}/fork", AdminOnly),
+    ("/v1/sessions/{id}/apply", AdminOnly),
+    ("/v1/sessions/{id}/diff", ViewerOk),
+    ("/v1/sessions/{id}/disk", AdminOnly),
+    ("/v1/sessions/{id}/discard", AdminOnly),
+    ("/v1/sessions/{id}/terminal", AdminOnly),
+    ("/v1/settings", AdminOnly),
+    ("/v1/specs", ViewerOk),
+    ("/v1/specs/scan", AdminOnly),
+    ("/v1/specs/{id}/run-wave", AdminOnly),
+    ("/v1/ask", AdminOnly),
+    ("/v1/current", ViewerOk),
+    ("/v1/projects/{id}/knowledge/index", AdminOnly),
+    ("/v1/projects/{id}/knowledge/audit", ViewerOk),
+    ("/v1/projects/{id}/knowledge/runs", ViewerOk),
+    ("/v1/projects/{id}/knowledge/search", ViewerOk),
+    ("/v1/device", ViewerOk),
+    ("/v1/device/chain", AdminOnly),
+    ("/v1/team/engines", ViewerOk),
+    ("/v1/team/roster/{engine}", AdminOnly),
+    ("/v1/team/engines/{engine}/reset-health", AdminOnly),
+    ("/v1/team/failovers", ViewerOk),
+    ("/v1/team/settings", AdminOnly),
+    ("/v1/mcp", AdminOnly),
+    ("/v1/mcp/servers", AdminOnly),
+    ("/v1/mcp/servers/{name}", AdminOnly),
+    ("/v1/mcp/servers/{name}/login", AdminOnly),
+    ("/v1/mcp/servers/{name}/logout", AdminOnly),
+    ("/v1/mcp/always-allowed/remove", AdminOnly),
+    ("/v1/auth/whoami", ViewerOk),
+    ("/v1/auth/tokens", AdminOnly),
+    ("/v1/auth/tokens/{id}", AdminOnly),
+    ("/v1/resources", ViewerOk),
+    ("/v1/logs/stream", ViewerOk),
+    ("/v1/fleet/instances", AdminOnly),
+    ("/v1/fleet/instances/{id}", AdminOnly),
+    ("/v1/fleet/instances/{id}/status", AdminOnly),
+    ("/v1/fleet/{id}/proxy/{*path}", AdminOnly),
+    ("/mcp/{key}", Public),
+    ("/.well-known/{*rest}", Public),
+];
+
+fn class_of(pattern: Option<&str>) -> RouteClass {
+    pattern
+        .and_then(|p| ROUTES.iter().find(|(r, _)| *r == p))
+        .map_or(AdminOnly, |(_, c)| *c)
+}
+
+/// The viewer gate: allowed only on `ViewerOk` patterns with a read method.
+pub(crate) fn viewer_allowed(pattern: Option<&str>, method: &Method) -> bool {
+    class_of(pattern) == ViewerOk && (method == Method::GET || method == Method::HEAD)
+}
+
+/// Streams that browsers open without being able to set headers. The token is resolved for
+/// any method on these paths, so a viewer `POST` is authenticated and then refused (403) by
+/// the gate; on every other path a query token is ignored (401).
+fn accepts_query_token(path: &str) -> bool {
+    path == "/v1/stream"
+        || path == "/v1/logs/stream"
+        || (path.starts_with("/v1/sessions/") && path.ends_with("/terminal"))
+}
+
+/// Lowercase hex SHA-256, the only form in which a token is stored.
+pub(crate) fn sha256_hex(token: &str) -> String {
+    use sha2::{Digest, Sha256};
+    use std::fmt::Write;
+    Sha256::digest(token.as_bytes())
+        .iter()
+        .fold(String::with_capacity(64), |mut s, b| {
+            let _ = write!(s, "{b:02x}");
+            s
+        })
+}
+
+/// Matches the presented token against the root token, then against `api_tokens`.
+/// The `?token=` fallback applies only to the stream routes.
+pub(crate) fn resolve_principal(
+    state: &AppState,
+    headers: &axum::http::HeaderMap,
+    query: Option<&str>,
+    path: &str,
+) -> Option<Principal> {
+    let token = headers
         .get(header::AUTHORIZATION)
         .and_then(|v| v.to_str().ok())
         .and_then(|v| v.strip_prefix("Bearer "))
-    {
-        return Some(t.trim());
+        .map(str::trim)
+        .or_else(|| {
+            accepts_query_token(path)
+                .then(|| query?.split('&').find_map(|kv| kv.strip_prefix("token=")))
+                .flatten()
+        })?;
+    if constant_time_eq(token.as_bytes(), state.token.as_bytes()) {
+        return Some(Principal::Admin);
     }
-    // Browsers' EventSource and WebSocket cannot set headers, so the SSE stream and the
-    // terminal socket also accept `?token=`.
-    let path = req.uri().path();
-    if path == "/v1/stream" || (path.starts_with("/v1/sessions/") && path.ends_with("/terminal")) {
-        return req
-            .uri()
-            .query()?
-            .split('&')
-            .find_map(|kv| kv.strip_prefix("token="));
+    let now = chrono::Utc::now().timestamp();
+    match state.store.resolve_token(&sha256_hex(token), now) {
+        Ok(Some(anvil_protocol::TokenScope::Admin)) => Some(Principal::Admin),
+        Ok(Some(anvil_protocol::TokenScope::Viewer)) => Some(Principal::Viewer),
+        _ => None,
     }
-    None
 }
 
-/// Rejects every request except `GET /v1/health` that lacks the daemon token.
-pub async fn require_token(State(state): State<AppState>, req: Request, next: Next) -> Response {
-    let open = req.uri().path() == "/v1/health" || req.method() == Method::OPTIONS;
-    let ok = presented_token(&req)
-        .is_some_and(|t| constant_time_eq(t.as_bytes(), state.token.as_bytes()));
-    if open || ok {
+/// True for loopback peers. A request without peer information (an in-process test server)
+/// counts as loopback only when `trust_unknown` is set.
+pub fn is_loopback_peer(peer: Option<std::net::SocketAddr>, trust_unknown: bool) -> bool {
+    match peer {
+        Some(addr) => addr.ip().to_canonical().is_loopback(),
+        None => trust_unknown,
+    }
+}
+
+fn error(status: StatusCode, message: String) -> Response {
+    (status, axum::Json(serde_json::json!({ "error": message }))).into_response()
+}
+
+/// Rejects every request except `GET /v1/health` that lacks a valid token, and requests a
+/// `viewer` token may not make. The gate keys on the matched route pattern, never the raw URI.
+pub async fn require_token(
+    State(state): State<AppState>,
+    mut req: Request,
+    next: Next,
+) -> Response {
+    let path = req.uri().path();
+    if path == "/v1/health" || req.method() == Method::OPTIONS {
         return next.run(req).await;
     }
-    (
-        StatusCode::UNAUTHORIZED,
-        axum::Json(serde_json::json!({
-            "error": format!("missing or invalid bearer token (see <data_dir>/{TOKEN_FILE})")
-        })),
-    )
-        .into_response()
+    let principal = resolve_principal(&state, req.headers(), req.uri().query(), path);
+    match principal {
+        None => error(
+            StatusCode::UNAUTHORIZED,
+            format!("missing or invalid bearer token (see <data_dir>/{TOKEN_FILE})"),
+        ),
+        Some(Principal::Viewer) => {
+            let pattern = req
+                .extensions()
+                .get::<MatchedPath>()
+                .map(|m| m.as_str().to_string());
+            if !viewer_allowed(pattern.as_deref(), req.method()) {
+                return error(
+                    StatusCode::FORBIDDEN,
+                    "this token is read-only; an admin token is needed".into(),
+                );
+            }
+            req.extensions_mut().insert(Principal::Viewer);
+            next.run(req).await
+        }
+        Some(Principal::Admin) => {
+            req.extensions_mut().insert(Principal::Admin);
+            next.run(req).await
+        }
+    }
 }
+
+#[cfg(test)]
+mod route_tests;
 
 #[cfg(test)]
 mod tests {

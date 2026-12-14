@@ -171,13 +171,17 @@ dependencies = [
  "rustls",
  "serde",
  "serde_json",
+ "sha2",
+ "sysinfo",
  "tempfile",
  "tokio",
  "tokio-stream",
  "tokio-tungstenite 0.30.0",
+ "tower",
  "tower-http",
  "tracing",
  "tracing-subscriber",
+ "url",
  "uuid",
 ]
 

@@ -160,3 +160,30 @@ impl Fixture {
         self.state.store.get_health(engine).unwrap()
     }
 }
+
+/// A client that sends `Authorization: Bearer <token>`.
+pub(crate) fn client_with(token: &str) -> reqwest::Client {
+    let mut headers = reqwest::header::HeaderMap::new();
+    headers.insert(
+        reqwest::header::AUTHORIZATION,
+        format!("Bearer {token}").parse().unwrap(),
+    );
+    reqwest::Client::builder()
+        .default_headers(headers)
+        .build()
+        .unwrap()
+}
+
+/// Creates an API token of `scope` directly in the store and returns its secret.
+pub(crate) fn make_token(state: &AppState, scope: anvil_protocol::TokenScope) -> String {
+    let secret = format!(
+        "{}{}",
+        uuid::Uuid::new_v4().simple(),
+        uuid::Uuid::new_v4().simple()
+    );
+    state
+        .store
+        .create_token("test", scope, &crate::auth::sha256_hex(&secret), 1)
+        .unwrap();
+    secret
+}

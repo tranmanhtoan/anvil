@@ -191,3 +191,64 @@ fn ledger_stores_signed_hashes() {
         })
         .unwrap();
 }
+
+#[test]
+fn tokens_store_hash_only_throttle_last_used_and_revoke() {
+    use anvil_protocol::TokenScope;
+    let store = Store::open_in_memory().unwrap();
+    let hash = "a".repeat(64);
+    let id = store
+        .create_token("phone", TokenScope::Viewer, &hash, 1_000)
+        .unwrap();
+    assert_eq!(
+        store.resolve_token(&hash, 1_000).unwrap(),
+        Some(TokenScope::Viewer)
+    );
+    assert_eq!(store.resolve_token(&"b".repeat(64), 1_000).unwrap(), None);
+    // within a minute the stored value does not move; after a minute it does
+    store.resolve_token(&hash, 1_030).unwrap();
+    assert_eq!(store.list_tokens().unwrap()[0].last_used_at, Some(1_000));
+    store.resolve_token(&hash, 1_060).unwrap();
+    assert_eq!(store.list_tokens().unwrap()[0].last_used_at, Some(1_060));
+    // the table holds the hash and no secret column
+    assert_eq!(
+        count(
+            &store,
+            "SELECT COUNT(*) FROM api_tokens WHERE token_sha256 = 'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa'"
+        ),
+        1
+    );
+    store.revoke_token(&id, 2_000).unwrap();
+    store.revoke_token(&id, 2_001).unwrap();
+    store.revoke_token("missing", 2_001).unwrap();
+    assert_eq!(store.resolve_token(&hash, 3_000).unwrap(), None);
+    assert_eq!(store.list_tokens().unwrap()[0].revoked_at, Some(2_000));
+    for bad in ["", "   ", &"x".repeat(65)] {
+        assert!(
+            store
+                .create_token(bad, TokenScope::Admin, &"c".repeat(64), 1)
+                .is_err()
+        );
+    }
+}
+
+#[test]
+fn fleet_instances_round_trip_with_unique_names() {
+    let store = Store::open_in_memory().unwrap();
+    let a = store
+        .create_fleet_instance("box", "https://a.example:7700", Some("PEM"), false, 5)
+        .unwrap();
+    assert!(matches!(
+        store.create_fleet_instance("box", "https://b.example", None, false, 6),
+        Err(crate::StoreError::Conflict(_))
+    ));
+    let row = store.get_fleet_instance(&a.id).unwrap();
+    assert_eq!(row.ca_pem.as_deref(), Some("PEM"));
+    assert_eq!(store.list_fleet_instances().unwrap(), vec![a.clone()]);
+    assert!(store.delete_fleet_instance(&a.id).unwrap());
+    assert!(!store.delete_fleet_instance(&a.id).unwrap());
+    assert!(matches!(
+        store.get_fleet_instance(&a.id),
+        Err(crate::StoreError::NotFound(_))
+    ));
+}
