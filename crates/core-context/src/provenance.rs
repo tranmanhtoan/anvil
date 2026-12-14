@@ -385,6 +385,8 @@ mod tests {
         assert_eq!(lines[0], Some(LineEvidence { ai: true }));
         assert_eq!(lines[1], None);
         assert_eq!(g.git_lines("u.txt", 1), vec![None]);
+        // The all-zero SHA never reaches `git show`, so it is never cached either.
+        assert!(!g.commits.lock().unwrap().contains_key(ZERO_SHA));
     }
 
     #[test]
