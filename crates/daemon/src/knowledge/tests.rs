@@ -280,6 +280,7 @@ async fn applied_session_lines_become_ledger_evidence() {
             prompt: format!("write:feature.rs:{content}"),
             has_image: None,
             new_wave: None,
+            cascade: None,
         })
         .send()
         .await

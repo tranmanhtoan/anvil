@@ -129,6 +129,35 @@ impl ShadowGit {
         }
     }
 
+    /// Content of `path` at checkpoint `sha`; `None` when the path (or the sha) does not exist there.
+    pub fn show_file(&self, sha: &str, path: &str) -> Option<Vec<u8>> {
+        let git_dir = self.shadow_dir.to_string_lossy().to_string();
+        let spec = format!("{sha}:{path}");
+        git_raw(
+            &self.work_tree,
+            &["--git-dir", &git_dir, "cat-file", "blob", &spec],
+        )
+        .ok()
+    }
+    /// Unified diff of one path between two checkpoints (empty when it did not change).
+    pub fn diff_path(&self, from_sha: &str, to_sha: &str, path: &str) -> WorktreeResult<String> {
+        let git_dir = self.shadow_dir.to_string_lossy().to_string();
+        let out = git_raw(
+            &self.work_tree,
+            &[
+                "--git-dir",
+                &git_dir,
+                "-c",
+                "core.autocrlf=false",
+                "diff",
+                from_sha,
+                to_sha,
+                "--",
+                path,
+            ],
+        )?;
+        Ok(String::from_utf8_lossy(&out).into_owned())
+    }
     /// Lists changed file paths between two shadow checkpoints.
     pub fn changed_files(
         &self,
@@ -384,6 +413,33 @@ mod tests {
         fs::write(dir.join("hello.txt"), "v1\n").unwrap();
         run_git(Some(dir), &["add", "."]).unwrap();
         run_git(Some(dir), &["commit", "-m", "initial"]).unwrap();
+    }
+
+    #[test]
+    fn show_file_and_diff_path_read_checkpoints() {
+        let repo_dir = tempfile::tempdir().unwrap();
+        let data_dir = tempfile::tempdir().unwrap();
+        init_sample_repo(repo_dir.path());
+        let mgr = WorktreeManager::new(data_dir.path());
+        let lease = mgr.allocate(repo_dir.path(), Some("main")).unwrap();
+        fs::write(lease.path.join("hello.txt"), "v2\n").unwrap();
+        fs::write(lease.path.join("extra.txt"), "new\n").unwrap();
+        let sha = lease.shadow.snapshot("t1").unwrap();
+        let sh = &lease.shadow;
+        assert_eq!(
+            sh.show_file(&lease.initial_sha, "hello.txt").unwrap(),
+            b"v1\n"
+        );
+        assert_eq!(sh.show_file(&sha, "hello.txt").unwrap(), b"v2\n");
+        assert_eq!(sh.show_file(&lease.initial_sha, "extra.txt"), None);
+        assert_eq!(sh.show_file(&sha, "missing.txt"), None);
+        let d = sh.diff_path(&lease.initial_sha, &sha, "hello.txt").unwrap();
+        assert!(d.contains("-v1") && d.contains("+v2") && !d.contains("extra.txt"));
+        assert!(
+            sh.diff_path(&lease.initial_sha, &sha, "nothing.txt")
+                .unwrap()
+                .is_empty()
+        );
     }
 
     #[test]

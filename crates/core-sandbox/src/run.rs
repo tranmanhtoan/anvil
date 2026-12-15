@@ -21,6 +21,7 @@ pub struct SandboxedCommand {
     program: String,
     args: Vec<String>,
     env: Vec<(String, String)>,
+    clear_env: bool,
     policy: SandboxPolicy,
     backend: Option<Backend>,
 }
@@ -31,6 +32,7 @@ impl SandboxedCommand {
             program: program.into(),
             args: vec![],
             env: vec![],
+            clear_env: false,
             policy,
             backend: None,
         }
@@ -51,6 +53,12 @@ impl SandboxedCommand {
         self
     }
 
+    /// Starts the child from an empty environment: only the variables given to [`env`](Self::env)
+    /// are set. The default stays "inherit the parent environment".
+    pub fn clear_env(mut self) -> Self {
+        self.clear_env = true;
+        self
+    }
     /// Overrides the platform default (e.g. `Backend::Wsl` for adapters with `windows_prefer_wsl`).
     pub fn backend(mut self, b: Backend) -> Self {
         self.backend = Some(b);
@@ -68,6 +76,9 @@ impl SandboxedCommand {
         let (prog, args) = backend.wrap(&self.policy, &self.program, &self.args);
         let cwd: PathBuf = self.policy.worktree_root.clone();
         let mut cmd = Command::new(prog);
+        if self.clear_env {
+            cmd.env_clear();
+        }
         cmd.args(args)
             .current_dir(cwd)
             .envs(self.env)
@@ -205,5 +216,29 @@ mod tests {
             !dir.path().join("marker.txt").exists(),
             "grandchild survived cancel"
         );
+    }
+}
+#[cfg(all(test, unix))]
+mod env_tests {
+    use super::*;
+
+    async fn env_of(cmd: SandboxedCommand) -> String {
+        let mut child = cmd.backend(Backend::None).spawn().unwrap();
+        let mut out = String::new();
+        tokio::io::AsyncReadExt::read_to_string(child.child.stdout.as_mut().unwrap(), &mut out)
+            .await
+            .unwrap();
+        out
+    }
+
+    #[tokio::test]
+    async fn clear_env_prints_only_the_given_variables_and_default_inherits() {
+        let dir = tempfile::tempdir().unwrap();
+        let mk = || SandboxedCommand::new("/usr/bin/env", SandboxPolicy::new(dir.path()));
+        let cleared = env_of(mk().clear_env().env("ANVIL_A", "1").env("B", "2")).await;
+        let mut lines: Vec<&str> = cleared.lines().collect();
+        lines.sort();
+        assert_eq!(lines, ["ANVIL_A=1", "B=2"]);
+        assert!(env_of(mk().env("ANVIL_A", "1")).await.lines().count() > 1);
     }
 }

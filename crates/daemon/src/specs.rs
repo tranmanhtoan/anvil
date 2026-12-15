@@ -315,6 +315,7 @@ pub(crate) async fn run_wave(
                         prompt,
                         has_image: None,
                         new_wave: None,
+ cascade: None,
                     }),
                 )
                 .await;

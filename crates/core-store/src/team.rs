@@ -240,7 +240,7 @@ impl Store {
         latency_ms: i64,
         cost_usd: f64,
         finished_at: i64,
-    ) -> StoreResult<()> {
+    ) -> StoreResult<i64> {
         self.with_conn(|c| {
             c.execute(
                 "INSERT INTO engine_task_stats
@@ -256,6 +256,19 @@ impl Store {
                     finished_at
                 ],
             )?;
+            Ok(c.last_insert_rowid())
+        })
+    }
+    /// Marks one statistics row with its gate verdict.
+    pub fn set_task_gate(&self, id: i64, passed: bool) -> StoreResult<()> {
+        self.with_conn(|c| {
+            let n = c.execute(
+                "UPDATE engine_task_stats SET gate = ?2 WHERE id = ?1",
+                params![id, if passed { "passed" } else { "failed" }],
+            )?;
+            if n == 0 {
+                return Err(StoreError::NotFound(format!("stats row {id}")));
+            }
             Ok(())
         })
     }
@@ -264,12 +277,14 @@ impl Store {
     /// `since` (unix seconds). An empty window gives zeros.
     pub fn engine_stats(&self, engine: &str, since: i64) -> StoreResult<EngineStats> {
         self.with_conn(|c| {
-            let (done, failed, cost): (i64, i64, f64) = c.query_row(
+            let (done, failed, cost, gate_passed, gate_failed): (i64, i64, f64, i64, i64) = c
+                .query_row(
                 "SELECT COALESCE(SUM(outcome = 'done'), 0), COALESCE(SUM(outcome = 'failed'), 0),
-                        COALESCE(SUM(cost_usd), 0.0)
+                        COALESCE(SUM(cost_usd), 0.0), COALESCE(SUM(gate = 'passed'), 0),
+                        COALESCE(SUM(gate = 'failed'), 0)
                  FROM engine_task_stats WHERE engine_id = ?1 AND finished_at >= ?2",
                 params![engine, since],
-                |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
+                |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?)),
             )?;
             let mut stmt = c.prepare(
                 "SELECT latency_ms FROM engine_task_stats
@@ -292,6 +307,8 @@ impl Store {
                 mean_latency_ms: mean,
                 p95_latency_ms: p95,
                 cost_usd: cost,
+                gate_passed: gate_passed as u64,
+                gate_failed: gate_failed as u64,
             })
         })
     }
@@ -379,7 +396,9 @@ impl Store {
     pub fn engine_task_summary(&self, since: i64) -> StoreResult<Vec<TaskSummary>> {
         self.with_conn(|c| {
             let mut stmt = c.prepare(
-                "SELECT engine_id, task_type, SUM(outcome = 'done'), SUM(outcome = 'failed'),
+                "SELECT engine_id, task_type,
+                        SUM(outcome = 'done' AND COALESCE(gate, '') <> 'failed'),
+                        SUM(outcome = 'failed' OR COALESCE(gate, '') = 'failed'),
                         AVG(latency_ms), AVG(cost_usd)
                  FROM engine_task_stats WHERE finished_at >= ?1
                  GROUP BY engine_id, task_type ORDER BY engine_id, task_type",

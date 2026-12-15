@@ -276,6 +276,7 @@ async fn run_turn_once(
                     events: emitted,
                     shadow_sha: Some(post_sha),
                     failover: None,
+                    cascade: None,
                 },
                 cost_usd: output.cost_usd,
                 quota: output.quota,

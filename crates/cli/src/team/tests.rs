@@ -42,6 +42,7 @@ fn view(
             mean_latency_ms: 1200,
             p95_latency_ms: 4000,
             cost_usd: 1.5,
+            ..Default::default()
         },
     }
 }

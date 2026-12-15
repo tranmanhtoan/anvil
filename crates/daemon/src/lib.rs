@@ -1027,6 +1027,7 @@ mod tests {
                 prompt: "hi".into(),
                 has_image: None,
                 new_wave: None,
+                cascade: None,
             })
             .send()
             .await
@@ -1191,6 +1192,7 @@ mod tests {
                 prompt: "write:feature.rs:pub fn answer() -> u32 { 42 }\n".into(),
                 has_image: None,
                 new_wave: None,
+                cascade: None,
             })
             .send()
             .await

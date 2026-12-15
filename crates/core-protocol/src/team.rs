@@ -184,6 +184,10 @@ pub struct EngineStats {
     pub mean_latency_ms: u64,
     pub p95_latency_ms: u64,
     pub cost_usd: f64,
+    #[serde(default)]
+    pub gate_passed: u64,
+    #[serde(default)]
+    pub gate_failed: u64,
 }
 
 /// One engine's results for one task type over a window (router input, read from SQLite).
@@ -363,6 +367,8 @@ mod tests {
                 mean_latency_ms: 10,
                 p95_latency_ms: 20,
                 cost_usd: 0.5,
+                gate_passed: 2,
+                gate_failed: 1,
             },
         });
         round_trip(TeamSettingsPatch {

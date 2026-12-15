@@ -15,10 +15,10 @@ fn count(store: &Store, sql: &str) -> i64 {
 }
 
 #[test]
-fn fresh_db_reaches_version_13() {
+fn fresh_db_reaches_version_16() {
     let store = Store::open_in_memory().unwrap();
-    assert_eq!(MIGRATIONS.len(), 13);
-    assert_eq!(version(&store), 13);
+    assert_eq!(MIGRATIONS.len(), 16);
+    assert_eq!(version(&store), 16);
 }
 
 #[test]
@@ -47,7 +47,7 @@ fn phase1_db_upgrades_with_rows_unchanged() {
             .unwrap();
     }
     let store = Store::open(&db).unwrap();
-    assert_eq!(version(&store), 13);
+    assert_eq!(version(&store), 16);
     assert_eq!(
         count(
             &store,
@@ -69,7 +69,7 @@ fn phase1_db_upgrades_with_rows_unchanged() {
     assert_eq!(store.get_setting("ux_tier").unwrap().as_deref(), Some("2"));
     drop(store);
     let again = Store::open(&db).unwrap();
-    assert_eq!(version(&again), 13);
+    assert_eq!(version(&again), 16);
 }
 
 #[test]

@@ -5,7 +5,7 @@ use anvil_adapters::classify_task;
 use anvil_broker::team::{Candidate, FailoverSettings, Tried, pick_failover};
 use anvil_protocol::{
     AgUiFrame, EventKind, FailoverAttempt, FailoverInfo, FailoverMode, FailureClass, HealthStatus,
-    SendTurnResponse, Session, TransportKind,
+    SendTurnResponse, Session,
     preamble::{handoff_preamble, strip_handoff_preamble},
 };
 use chrono::Utc;
@@ -25,10 +25,7 @@ pub(crate) enum FailoverOutcome {
 }
 
 fn is_local(state: &AppState, engine_id: &str) -> bool {
-    state
-        .adapters
-        .get(engine_id)
-        .is_some_and(|m| m.transport == TransportKind::BuiltinLocal)
+    state.adapters.get(engine_id).is_some_and(|m| m.is_local())
 }
 
 fn vendor_of(state: &AppState, engine_id: &str) -> String {
@@ -54,7 +51,7 @@ fn candidates(state: &AppState) -> Vec<Candidate> {
                 enabled: entry.enabled,
                 priority: entry.priority,
                 installed: state.installed_cache.is_installed(&entry.engine_id),
-                is_local: manifest.transport == TransportKind::BuiltinLocal,
+                is_local: manifest.is_local(),
                 health,
             })
         })

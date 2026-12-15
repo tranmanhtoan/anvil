@@ -194,6 +194,7 @@ pub(crate) async fn ask(
             prompt: req.prompt,
             has_image: None,
             new_wave: None,
+            cascade: None,
         }),
     )
     .await

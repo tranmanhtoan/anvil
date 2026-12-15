@@ -1,7 +1,8 @@
 use serde::{Deserialize, Serialize};
 
 use crate::{
-    AdapterManifest, AutonomyTier, FailoverInfo, HandoffPacket, Project, Session, SessionEvent,
+    AdapterManifest, AutonomyTier, CascadeStart, CascadeToggle, FailoverInfo, HandoffPacket,
+    Project, Session, SessionEvent,
 };
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -48,6 +49,9 @@ pub struct SendTurnRequest {
     /// Starts a new Task Wave (skill snapshot refresh).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub new_wave: Option<bool>,
+    /// `off` skips the cascade for this turn; `on` cannot enable a disabled setting.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cascade: Option<CascadeToggle>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -58,6 +62,9 @@ pub struct SendTurnResponse {
     /// Set when the turn ran on a different engine after a failover.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub failover: Option<FailoverInfo>,
+    /// Cascade run id or the reason none started (absent for Phase 2 callers).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cascade: Option<CascadeStart>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -148,7 +155,7 @@ mod tests {
     fn phase1_turn_response_without_failover_deserializes() {
         let raw = r#"{"session":{"id":"s","project_id":"p","parent_session_id":null,"engine_id":"mock","native_session_id":null,"worktree_id":"w","worktree_path":"/w","autonomy_tier":"low","status":"done","budget_limit_usd":null,"spent_usd":0.0,"created_at":"2024-01-01T00:00:00Z"},"events":[],"shadow_sha":null}"#;
         let r: SendTurnResponse = serde_json::from_str(raw).unwrap();
-        assert!(r.failover.is_none());
+        assert!(r.failover.is_none() && r.cascade.is_none());
         assert!(!serde_json::to_string(&r).unwrap().contains("failover"));
     }
 }

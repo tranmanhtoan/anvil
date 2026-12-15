@@ -10,15 +10,20 @@ use rusqlite::{Connection, OptionalExtension, params};
 use serde_json::Value;
 use thiserror::Error;
 use uuid::Uuid;
+mod cascade;
 mod fleet;
 mod knowledge;
 mod migrations_p2;
+mod migrations_p2b;
 mod packs;
 mod team;
 mod tokens;
+pub use cascade::{NewGateRun, NewOracleCall, NewRun, RunPatch};
 pub use fleet::FleetRow;
 pub use knowledge::{BATCH_SIZE, KEEP_RUNS, LEDGER_CAP, RunSummary, fts_query};
 pub use packs::{HumanChunk, PackRow, SkillToggle, TrustedKey};
+#[cfg(test)]
+mod cascade_tests;
 #[cfg(test)]
 mod tests_p2;
 
@@ -112,9 +117,15 @@ const BASE_MIGRATIONS: &[&str] = &[
     "CREATE TABLE IF NOT EXISTS settings (key TEXT PRIMARY KEY, value TEXT NOT NULL);",
 ];
 
-/// Phase 1 entries followed by the Phase 2 entries (`migrations_p2.rs`); `user_version` = length.
-static MIGRATIONS: LazyLock<Vec<&'static str>> =
-    LazyLock::new(|| [BASE_MIGRATIONS, migrations_p2::P2.as_slice()].concat());
+/// Phase 1, Phase 2 (`migrations_p2.rs`) and Phase 2b (`migrations_p2b.rs`) entries; `user_version` = length.
+static MIGRATIONS: LazyLock<Vec<&'static str>> = LazyLock::new(|| {
+    [
+        BASE_MIGRATIONS,
+        migrations_p2::P2.as_slice(),
+        migrations_p2b::P2B.as_slice(),
+    ]
+    .concat()
+});
 fn init_schema(conn: &Connection) -> StoreResult<()> {
     conn.execute_batch(SCHEMA_SQL)?;
     let version: i64 = conn.query_row("PRAGMA user_version", [], |r| r.get(0))?;

@@ -390,6 +390,12 @@ pub(crate) async fn add_server(
             "name: letters, digits and single dashes, at most 32 characters".into(),
         ));
     }
+    if req.name == anvil_mcp::RESERVED_SERVER {
+        return Err(ApiError::BadRequest(format!(
+            "'{}' is reserved for Anvil's own tools",
+            req.name
+        )));
+    }
     let url = url_ok(&req.url)?;
     {
         let mut servers = state.mcp.servers.write().expect("lock");
@@ -524,6 +530,20 @@ mod tests {
         }
     }
 
+    #[tokio::test]
+    async fn the_reserved_server_name_anvil_is_rejected_with_400() {
+        let data = tempfile::tempdir().unwrap();
+        let extra = tempfile::tempdir().unwrap();
+        let state = crate::test_support::state_with(data.path(), extra.path());
+        let (base, http, _) = crate::test_support::serve(&state).await;
+        let add = |name: &str| {
+            http.post(format!("{base}/v1/mcp/servers"))
+                .json(&json!({ "name": name, "url": "http://127.0.0.1:9/mcp" }))
+                .send()
+        };
+        assert_eq!(add("anvil").await.unwrap().status(), 400);
+        assert_eq!(add("other").await.unwrap().status(), 200);
+    }
     #[test]
     fn dispatch_tools_are_allowed_per_operation() {
         assert_eq!(

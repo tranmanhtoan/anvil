@@ -172,6 +172,7 @@ async fn a_failover_run_leaves_no_credential_marker_anywhere() {
             prompt: "fail[mock-a]:insufficient_quota".into(),
             has_image: None,
             new_wave: None,
+            cascade: None,
         })
         .send()
         .await

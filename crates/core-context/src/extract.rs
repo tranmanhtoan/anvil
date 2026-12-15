@@ -62,6 +62,8 @@ pub struct Definition {
     pub kind: &'static str,
     /// 1-based line of the definition.
     pub line: usize,
+    /// 1-based last line of the definition (inclusive).
+    pub end_line: usize,
     /// First source line of the definition, without a trailing `{`.
     pub signature: String,
     /// Nesting inside containers (impl, trait, class, module): 0 = file level.
@@ -204,10 +206,18 @@ impl<'a> Walk<'a> {
             return;
         }
         let signature = signature_of(self.text(node));
+        let (start, end) = (node.start_position(), node.end_position());
+        // A node that ends at column 0 (trailing newline) does not cover that last row.
+        let end_row = if end.column == 0 && end.row > start.row {
+            end.row - 1
+        } else {
+            end.row
+        };
         self.out.defs.push(Definition {
             name,
             kind,
-            line: node.start_position().row + 1,
+            line: start.row + 1,
+            end_line: end_row + 1,
             signature,
             depth,
         });
@@ -336,6 +346,82 @@ mod tests {
             "pub fn long( a: u32, b: u32, ) -> u32"
         );
         assert!(!sym.refs.contains_key("hidden_case"));
+    }
+
+    #[test]
+    fn end_line_covers_the_whole_definition_in_every_language() {
+        let end = |lang, src: &str, name: &str| {
+            let d = extract(lang, src)
+                .unwrap()
+                .defs
+                .into_iter()
+                .find(|d| d.name == name)
+                .unwrap();
+            (d.line, d.end_line)
+        };
+        assert_eq!(
+            end(
+                Lang::Rust,
+                "fn a() {}
+fn b() {
+    1;
+}
+",
+                "b"
+            ),
+            (2, 4)
+        );
+        assert_eq!(
+            end(
+                Lang::TypeScript,
+                "function f() {}
+function g() {
+  return 1;
+}
+",
+                "g"
+            ),
+            (2, 4)
+        );
+        assert_eq!(
+            end(
+                Lang::Python,
+                "def a():
+    pass
+
+def b():
+    x = 1
+    return x
+",
+                "b"
+            ),
+            (4, 6)
+        );
+        assert_eq!(
+            end(
+                Lang::Go,
+                "package p
+
+func A() {
+}
+
+func B() int {
+	return 1
+}
+",
+                "B"
+            ),
+            (6, 8)
+        );
+        assert_eq!(
+            end(
+                Lang::Rust,
+                "fn one() {}
+",
+                "one"
+            ),
+            (1, 1)
+        );
     }
 
     #[test]

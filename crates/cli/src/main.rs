@@ -381,6 +381,7 @@ async fn run(
                         prompt,
                         has_image: None,
                         new_wave: None,
+                        cascade: None,
                     })
                     .send()
                     .await?

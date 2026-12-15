@@ -61,9 +61,25 @@ pub struct TeamConfig {
     /// Extra regexes that mark an error message as an exhausted quota for this engine.
     #[serde(default)]
     pub quota_patterns: Vec<String>,
+    /// `local` marks a non-builtin engine as local (offline mock engines, a self-hosted wrapper).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub locality: Option<Locality>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Locality {
+    Local,
+    Cloud,
 }
 
 impl AdapterManifest {
+    /// The one locality test: `builtin_local` transport, or `[team] locality = "local"`.
+    pub fn is_local(&self) -> bool {
+        self.transport == TransportKind::BuiltinLocal
+            || self.team.as_ref().and_then(|t| t.locality) == Some(Locality::Local)
+    }
+
     /// The account vendor, or the engine id when the manifest names none.
     pub fn vendor(&self) -> &str {
         self.vendor.as_deref().unwrap_or(&self.id)
@@ -150,6 +166,25 @@ fn default_timeout_ms() -> u64 {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn is_local_follows_transport_or_team_locality() {
+        let base = |extra: &str| {
+            format!(
+                "schema_version = 1\nid = \"m\"\ndisplay_name = \"M\"\ntransport = \"mock\"\n{extra}"
+            )
+        };
+        let m = AdapterManifest::from_toml_str(&base("")).unwrap();
+        assert!(!m.is_local());
+        let m = AdapterManifest::from_toml_str(&base("[team]\nlocality = \"local\"\n")).unwrap();
+        assert!(m.is_local());
+        let m = AdapterManifest::from_toml_str(&base("[team]\nlocality = \"cloud\"\n")).unwrap();
+        assert!(!m.is_local());
+        let mut b = m.clone();
+        b.transport = TransportKind::BuiltinLocal;
+        assert!(b.is_local());
+        assert!(AdapterManifest::from_toml_str(&base("[team]\nlocalty = \"local\"\n")).is_err());
+    }
 
     #[test]
     fn parses_kiro_manifest() {

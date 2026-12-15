@@ -18,6 +18,9 @@ pub enum SandboxError {
 pub struct SandboxPolicy {
     pub worktree_root: PathBuf,
     pub readonly_paths: Vec<PathBuf>,
+    /// Extra writable roots besides the worktree and temp (for example a per-run cache dir).
+    /// Entries are canonicalized when they exist; a deny path inside one still wins.
+    pub writable_paths: Vec<PathBuf>,
     /// Neither readable nor writable. Defaults to `~/.ssh`, `~/.aws`, `~/.gnupg`.
     pub deny_paths: Vec<PathBuf>,
     pub allow_network: bool,
@@ -34,6 +37,7 @@ impl SandboxPolicy {
         Self {
             worktree_root: worktree_root.into(),
             readonly_paths: Vec::new(),
+            writable_paths: Vec::new(),
             deny_paths,
             allow_network: false,
             timeout_ms: 120_000,

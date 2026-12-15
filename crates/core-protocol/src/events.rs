@@ -18,6 +18,7 @@ pub enum EventKind {
     Error,
     Failover,
     ModelSwitch,
+    Cascade,
 }
 
 impl EventKind {
@@ -36,6 +37,7 @@ impl EventKind {
             Self::Error => "error",
             Self::Failover => "failover",
             Self::ModelSwitch => "model_switch",
+            Self::Cascade => "cascade",
         }
     }
 
@@ -54,6 +56,7 @@ impl EventKind {
             "error" => Some(Self::Error),
             "failover" => Some(Self::Failover),
             "model_switch" => Some(Self::ModelSwitch),
+            "cascade" => Some(Self::Cascade),
             _ => None,
         }
     }
@@ -114,10 +117,12 @@ mod tests {
             EventKind::Error,
             EventKind::Failover,
             EventKind::ModelSwitch,
+            EventKind::Cascade,
         ] {
             assert_eq!(EventKind::parse(k.as_str()), Some(k));
         }
         assert_eq!(EventKind::Failover.as_str(), "failover");
         assert_eq!(EventKind::ModelSwitch.as_str(), "model_switch");
+        assert_eq!(EventKind::Cascade.as_str(), "cascade");
     }
 }
