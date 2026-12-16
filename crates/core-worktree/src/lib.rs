@@ -57,10 +57,11 @@ pub struct ShadowGit {
 
 const SHADOW_EXCLUDES: &str = "\
 .git/
-node_modules/
+# no trailing slash: a gate links node_modules and .venv as symlinks, which `dir/` would not match
+node_modules
 target/
 dist/
-.venv/
+.venv
 __pycache__/
 *.db-shm
 *.db-wal
@@ -413,6 +414,30 @@ mod tests {
         fs::write(dir.join("hello.txt"), "v1\n").unwrap();
         run_git(Some(dir), &["add", "."]).unwrap();
         run_git(Some(dir), &["commit", "-m", "initial"]).unwrap();
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn dependency_symlinks_stay_out_of_shadow_snapshots() {
+        let (repo_dir, data_dir, deps) = (
+            tempfile::tempdir().unwrap(),
+            tempfile::tempdir().unwrap(),
+            tempfile::tempdir().unwrap(),
+        );
+        init_sample_repo(repo_dir.path());
+        let lease = WorktreeManager::new(data_dir.path())
+            .allocate(repo_dir.path(), Some("main"))
+            .unwrap();
+        fs::write(deps.path().join("dep.js"), "x").unwrap();
+        for n in ["node_modules", ".venv"] {
+            std::os::unix::fs::symlink(deps.path(), lease.path.join(n)).unwrap();
+        }
+        let sha = lease.shadow.snapshot("with links").unwrap();
+        let changed = lease
+            .shadow
+            .changed_files(&lease.initial_sha, Some(&sha))
+            .unwrap();
+        assert!(changed.is_empty(), "{changed:?}");
     }
 
     #[test]

@@ -16,6 +16,7 @@ anvil-broker = { path = "../core-broker" }
 anvil-local-harness = { path = "../local-harness" }
 anvil-mcp = { path = "../core-mcp" }
 anvil-protocol = { path = "../core-protocol" }
+anvil-sandbox = { path = "../core-sandbox" }
 anvil-spec = { path = "../core-spec" }
 anvil-context = { path = "../core-context" }
 anvil-store = { path = "../core-store" }

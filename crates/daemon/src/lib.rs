@@ -28,6 +28,7 @@ use serde_json::json;
 use tokio::sync::broadcast;
 use tokio_stream::wrappers::BroadcastStream;
 pub mod auth;
+mod cascade;
 mod device;
 mod failover;
 mod fleet;
@@ -89,6 +90,8 @@ pub struct AppState {
     /// Ring buffer and live feed behind `GET /v1/logs/stream`.
     pub logs: Arc<logs::LogHub>,
     meter: Arc<resources::ResourceMeter>,
+    /// Runs gate steps in the sandbox; tests replace it with a scripted runner.
+    pub(crate) gate_runner: Arc<dyn cascade::gate_runner::GateRunner>,
     fleet_tokens: Arc<fleet::FleetTokens>,
     /// Test hook: replaces `LocalConfig::from_env()` for the `local` engine.
     #[cfg(test)]
@@ -145,6 +148,7 @@ impl AppState {
             trust_unknown_peer: cfg!(test),
             logs: Arc::default(),
             meter: Arc::default(),
+            gate_runner: Arc::new(cascade::gate_runner::ProcessGateRunner::new(data_dir)),
             fleet_tokens: Arc::new(fleet::FleetTokens::new(data_dir)),
             #[cfg(test)]
             local_override: Arc::default(),
@@ -327,6 +331,24 @@ pub fn build_router(state: AppState) -> Router {
         .route("/v1/sessions", post(create_session).get(list_sessions))
         .route("/v1/sessions/{id}/events", get(list_session_events))
         .route("/v1/sessions/{id}/turn", post(send_turn))
+        .route(
+            "/v1/sessions/{id}/gate",
+            post(cascade::gate_routes::run_session_gate),
+        )
+        .route(
+            "/v1/cascade/settings",
+            get(cascade::settings::get).put(cascade::settings::put),
+        )
+        .route(
+            "/v1/projects/{id}/gate",
+            get(cascade::gate_routes::get)
+                .put(cascade::gate_routes::put)
+                .delete(cascade::gate_routes::delete),
+        )
+        .route(
+            "/v1/projects/{id}/gate/baseline",
+            post(cascade::gate_routes::run_baseline),
+        )
         .route("/v1/sessions/{id}/rewind", post(rewind_session))
         .route("/v1/sessions/{id}/fork", post(fork_session))
         .route("/v1/sessions/{id}/apply", post(ux::apply_session))

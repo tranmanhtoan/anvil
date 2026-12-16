@@ -160,6 +160,7 @@ dependencies = [
  "anvil-local-harness",
  "anvil-mcp",
  "anvil-protocol",
+ "anvil-sandbox",
  "anvil-spec",
  "anvil-store",
  "anvil-worktree",

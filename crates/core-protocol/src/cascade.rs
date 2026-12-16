@@ -291,6 +291,35 @@ pub struct ProjectGate {
     pub baseline_failed_step: Option<String>,
 }
 
+/// Trust state of a project's gate (`GET /v1/projects/{id}/gate`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum GateTrust {
+    None,
+    Trusted,
+    Changed,
+}
+
+/// `GET /v1/projects/{id}/gate`: the adopted gate plus what could be adopted.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct GateView {
+    pub active: Option<ProjectGate>,
+    pub runnable: bool,
+    pub runnable_reason: Option<String>,
+    pub trust: GateTrust,
+    pub detected: Option<GateConfig>,
+    pub file: Option<GateConfig>,
+    pub file_error: Option<String>,
+}
+
+/// `PUT /v1/projects/{id}/gate` body. `source` is `file`, `detected` or `inline`.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct PutGateRequest {
+    pub source: String,
+    pub config: GateConfig,
+}
+
 /// Row of `cascade_gate_runs`.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct CascadeGateRun {

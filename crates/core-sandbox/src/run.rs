@@ -22,6 +22,7 @@ pub struct SandboxedCommand {
     args: Vec<String>,
     env: Vec<(String, String)>,
     clear_env: bool,
+    cwd: Option<PathBuf>,
     policy: SandboxPolicy,
     backend: Option<Backend>,
 }
@@ -33,6 +34,7 @@ impl SandboxedCommand {
             args: vec![],
             env: vec![],
             clear_env: false,
+            cwd: None,
             policy,
             backend: None,
         }
@@ -59,6 +61,12 @@ impl SandboxedCommand {
         self.clear_env = true;
         self
     }
+    /// Working directory of the child (default: the policy's `worktree_root`). The caller keeps
+    /// it inside the worktree; the policy still decides what is writable.
+    pub fn cwd(mut self, dir: impl Into<PathBuf>) -> Self {
+        self.cwd = Some(dir.into());
+        self
+    }
     /// Overrides the platform default (e.g. `Backend::Wsl` for adapters with `windows_prefer_wsl`).
     pub fn backend(mut self, b: Backend) -> Self {
         self.backend = Some(b);
@@ -74,7 +82,10 @@ impl SandboxedCommand {
             None => Backend::detect()?,
         };
         let (prog, args) = backend.wrap(&self.policy, &self.program, &self.args);
-        let cwd: PathBuf = self.policy.worktree_root.clone();
+        let cwd: PathBuf = self
+            .cwd
+            .clone()
+            .unwrap_or_else(|| self.policy.worktree_root.clone());
         let mut cmd = Command::new(prog);
         if self.clear_env {
             cmd.env_clear();
@@ -240,5 +251,17 @@ mod env_tests {
         lines.sort();
         assert_eq!(lines, ["ANVIL_A=1", "B=2"]);
         assert!(env_of(mk().env("ANVIL_A", "1")).await.lines().count() > 1);
+    }
+    #[tokio::test]
+    async fn cwd_overrides_the_worktree_root_as_working_directory() {
+        let dir = tempfile::tempdir().unwrap();
+        let sub = dir.path().join("sub");
+        std::fs::create_dir(&sub).unwrap();
+        let cmd = SandboxedCommand::new("/bin/pwd", SandboxPolicy::new(dir.path())).cwd(&sub);
+        let out = env_of(cmd).await;
+        assert_eq!(
+            std::fs::canonicalize(out.trim()).unwrap(),
+            sub.canonicalize().unwrap()
+        );
     }
 }

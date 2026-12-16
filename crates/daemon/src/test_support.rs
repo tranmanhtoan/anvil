@@ -187,3 +187,68 @@ pub(crate) fn make_token(state: &AppState, scope: anvil_protocol::TokenScope) ->
         .unwrap();
     secret
 }
+
+/// Returns queued gate results (a passing one when the queue is empty) and records each call.
+pub(crate) struct ScriptedGateRunner {
+    pub unrunnable: std::sync::Mutex<Option<String>>,
+    queue: std::sync::Mutex<std::collections::VecDeque<anvil_protocol::GateResult>>,
+    /// `(worktree path, project id)` of every run.
+    pub calls: std::sync::Mutex<Vec<(std::path::PathBuf, String)>>,
+}
+
+impl ScriptedGateRunner {
+    pub(crate) fn new() -> std::sync::Arc<Self> {
+        std::sync::Arc::new(Self {
+            unrunnable: Default::default(),
+            queue: Default::default(),
+            calls: Default::default(),
+        })
+    }
+
+    pub(crate) fn push(&self, r: anvil_protocol::GateResult) {
+        self.queue.lock().unwrap().push_back(r);
+    }
+
+    pub(crate) fn call_count(&self) -> usize {
+        self.calls.lock().unwrap().len()
+    }
+}
+
+pub(crate) fn gate_result(
+    outcome: anvil_protocol::GateOutcome,
+    failed_step: Option<&str>,
+) -> anvil_protocol::GateResult {
+    anvil_protocol::GateResult {
+        result: outcome,
+        failed_step: failed_step.map(str::to_string),
+        exit_code: failed_step.map(|_| 1),
+        timed_out: false,
+        duration_ms: 1,
+        steps: vec![],
+        trace: None,
+        error: None,
+    }
+}
+
+#[async_trait::async_trait]
+impl crate::cascade::gate_runner::GateRunner for ScriptedGateRunner {
+    fn runnable(&self) -> Result<(), String> {
+        self.unrunnable.lock().unwrap().clone().map_or(Ok(()), Err)
+    }
+
+    async fn run(
+        &self,
+        job: &crate::cascade::gate_runner::GateJob<'_>,
+        _cancel: &crate::cascade::cancel::Cancel,
+    ) -> anvil_protocol::GateResult {
+        self.calls
+            .lock()
+            .unwrap()
+            .push((job.worktree.to_path_buf(), job.project_id.to_string()));
+        self.queue
+            .lock()
+            .unwrap()
+            .pop_front()
+            .unwrap_or_else(|| gate_result(anvil_protocol::GateOutcome::Passed, None))
+    }
+}
