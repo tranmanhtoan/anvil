@@ -186,6 +186,9 @@ async fn child_environment_is_exactly_the_allowlist() {
     assert_eq!(ex.status, StepStatus::Passed, "{:?}", ex.error);
     let mut got: Vec<&str> = ex.output.lines().collect();
     let mut want: Vec<String> = env.iter().map(|(k, v)| format!("{k}={v}")).collect();
+    // Bubblewrap sets PWD from --chdir after clearing the inherited environment.
+    #[cfg(target_os = "linux")]
+    want.push(format!("PWD={}", wt.display()));
     got.sort();
     want.sort();
     assert_eq!(got, want);
