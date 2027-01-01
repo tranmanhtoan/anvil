@@ -97,6 +97,7 @@ pub fn program_exists(prog: &str, path: Option<&str>, cwd: &Path) -> bool {
 }
 
 /// Dependency directories that are ignored by git, so a bare worktree lacks them (review 1b).
+#[cfg(unix)]
 const DEP_DIRS: [&str; 2] = ["node_modules", ".venv"];
 
 /// Symlinks the project's `node_modules` and `.venv` into the worktree for one gate run. The
@@ -106,6 +107,12 @@ const DEP_DIRS: [&str; 2] = ["node_modules", ".venv"];
 pub struct DepLinks(Vec<PathBuf>);
 
 impl DepLinks {
+    #[cfg(not(unix))]
+    pub fn new(_project_root: &Path, _worktree: &Path) -> Self {
+        Self(Vec::new())
+    }
+
+    #[cfg(unix)]
     pub fn new(project_root: &Path, worktree: &Path) -> Self {
         let mut made = vec![];
         for n in DEP_DIRS {
@@ -116,7 +123,6 @@ impl DepLinks {
             if !src.is_dir() || dst.symlink_metadata().is_ok() {
                 continue;
             }
-            #[cfg(unix)]
             if std::os::unix::fs::symlink(&src, &dst).is_ok() {
                 made.push(dst);
             }
@@ -124,7 +130,7 @@ impl DepLinks {
         Self(made)
     }
 
-    #[cfg(test)]
+    #[cfg(all(test, unix))]
     pub fn paths(&self) -> &[PathBuf] {
         &self.0
     }
