@@ -391,49 +391,6 @@ pub(crate) async fn update_settings(
     Ok(Json(SettingsResponse { ux_tier: t }))
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use anvil_protocol::EngineProbe;
-
-    fn report(engines: &[(&str, EngineStatus)]) -> PreflightReport {
-        PreflightReport {
-            phase: 2,
-            elapsed_ms: 0,
-            engines: engines
-                .iter()
-                .map(|(id, status)| EngineProbe {
-                    id: id.to_string(),
-                    display_name: id.to_string(),
-                    command: None,
-                    binary_path: None,
-                    status: *status,
-                    detail: String::new(),
-                    config_files: Vec::new(),
-                })
-                .collect(),
-            tools: Vec::new(),
-            local_llms: Vec::new(),
-        }
-    }
-
-    #[test]
-    fn pick_engine_prefers_order_and_skips_unready_and_mock() {
-        use EngineStatus::*;
-        let r = report(&[
-            ("mock", Builtin),
-            ("antigravity", Ready),
-            ("kiro", WslAvailable),
-            ("codex", Unhealthy),
-        ]);
-        assert_eq!(pick_engine(&r).as_deref(), Some("kiro"));
-        assert_eq!(
-            pick_engine(&report(&[("mock", Builtin), ("codex", MissingBinary)])),
-            None
-        );
-    }
-}
-
 #[derive(Deserialize)]
 pub(crate) struct UpdateProject {
     name: Option<String>,
@@ -585,4 +542,47 @@ pub(crate) async fn session_disk(
     .await
     .map_err(|e| ApiError::Internal(e.to_string()))?;
     Ok(Json(res))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use anvil_protocol::EngineProbe;
+
+    fn report(engines: &[(&str, EngineStatus)]) -> PreflightReport {
+        PreflightReport {
+            phase: 2,
+            elapsed_ms: 0,
+            engines: engines
+                .iter()
+                .map(|(id, status)| EngineProbe {
+                    id: id.to_string(),
+                    display_name: id.to_string(),
+                    command: None,
+                    binary_path: None,
+                    status: *status,
+                    detail: String::new(),
+                    config_files: Vec::new(),
+                })
+                .collect(),
+            tools: Vec::new(),
+            local_llms: Vec::new(),
+        }
+    }
+
+    #[test]
+    fn pick_engine_prefers_order_and_skips_unready_and_mock() {
+        use EngineStatus::*;
+        let r = report(&[
+            ("mock", Builtin),
+            ("antigravity", Ready),
+            ("kiro", WslAvailable),
+            ("codex", Unhealthy),
+        ]);
+        assert_eq!(pick_engine(&r).as_deref(), Some("kiro"));
+        assert_eq!(
+            pick_engine(&report(&[("mock", Builtin), ("codex", MissingBinary)])),
+            None
+        );
+    }
 }
