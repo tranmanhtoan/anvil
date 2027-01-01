@@ -169,7 +169,7 @@ mod tests {
         assert_eq!(get("PATH"), Some("/bin"));
         assert_eq!(get("CI"), Some("1"));
         assert_eq!(get("CARGO_TARGET_DIR"), Some("/t"));
-        assert_eq!(get("TMPDIR"), Some("/c/tmp"));
+        assert_eq!(get("TMPDIR").map(Path::new), Some(Path::new("/c/tmp")));
         assert_eq!(get("RUSTUP_HOME"), None);
     }
 

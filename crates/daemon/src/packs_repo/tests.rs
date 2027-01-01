@@ -28,7 +28,8 @@ fn files_under(dir: &Path) -> Vec<String> {
             if p.is_dir() {
                 walk(base, &p, out);
             } else {
-                out.push(p.strip_prefix(base).unwrap().to_string_lossy().into_owned());
+                let relative = p.strip_prefix(base).unwrap().to_str().unwrap();
+                out.push(relative.replace(std::path::MAIN_SEPARATOR, "/"));
             }
         }
     }
