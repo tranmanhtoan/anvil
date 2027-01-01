@@ -335,7 +335,9 @@ async fn read_edit_finish_modifies_the_worktree_and_keeps_the_prefix_byte_identi
             ]
         );
         assert!(results.iter().all(|r| r.1), "{results:?}");
-        assert!(results[0].2.contains("src/lib.rs:1: fn old_name() {}"));
+        let source = Path::new("src").join("lib.rs");
+        let expected = format!("{}:1: fn old_name() {{}}", source.display());
+        assert!(results[0].2.contains(&expected), "{:?}", results[0]);
         assert!(results[1].2.contains(&format!(
             "1#{}| fn old_name() {{}}",
             line_hash("fn old_name() {}")
