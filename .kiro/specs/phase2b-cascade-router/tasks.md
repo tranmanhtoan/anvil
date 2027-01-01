@@ -16,7 +16,7 @@
   - Files: `core-worktree/src/lib.rs` (`show_file`, `diff_path`), `core-context/src/extract.rs` (`Definition.end_line`, set for every language), `core-mcp/src/builtin.rs` + `gateway.rs` (`Builtin`, `handle_with`; `handle` delegates), `daemon/src/mcp.rs` (reserved server name `anvil`).
   - Tests: `show_file` returns content at a sha and `None` for an absent path; `diff_path` returns only that path; all existing `extract` tests pass and a new test checks `end_line` for Rust, TS, Python, Go fixtures; `handle` output unchanged for existing gateway tests; `handle_with` merges and sorts builtin tools; adding server `anvil` returns 400 (AC 25 part).
 
-- [x] `0.4` Sandbox additions [depends_on: none]
+- [x] `0.4` Sandbox additions
   - Files: `core-sandbox/src/run.rs` (`SandboxedCommand::clear_env`), `policy.rs` (`SandboxPolicy.writable_paths`, default empty), `wrap.rs` (Seatbelt allow before deny rules; bwrap `--bind` for existing paths only).
   - Tests: spawning `env` with `clear_env` prints exactly the variables given, and without it still inherits (AC 42 part); the Seatbelt profile and bwrap args golden strings with and without `writable_paths`; a write to a `writable_paths` entry succeeds and a write to a sibling path fails (real sandbox, cfg unix, skipped with printed reason when `Backend::detect()` is `Err`); all existing `core-sandbox` tests pass unchanged.
 
